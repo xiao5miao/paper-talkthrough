@@ -37,6 +37,7 @@ from call_speech import (KOKORO_ESPEAK, ReplySpeech, ReplyText, kokoro_g2p, lang
                          mandarin_phonemes, multilingual_audio, simplified_chinese, text_language, to_wav)
 
 from pdf_figures import FIGURE_CAPTION, anchor_figures, extract_figures
+from outline_ai import apply_ai_outline
 from pdf_typography import (
     assign_typography,
     emphasis_runs,
@@ -244,7 +245,8 @@ def words_to_text(ws, pno):
             continue
         if prev is not None:
             new_line = (w[5], w[6]) != (prev[5], prev[6])
-            if new_line and re.search(r"[A-Za-z]-$", prev[4]) and t[:1].islower():
+            # Any letter before the hyphen, including ligatures such as "ﬁ"
+            if new_line and re.search(r"[^\W\d_]-$", prev[4]) and t[:1].islower():
                 text = text[:-1]  # re-join a word hyphenated across a line break
                 spans[-1][1] -= 1
             else:
@@ -256,7 +258,7 @@ def words_to_text(ws, pno):
     return text, spans
 
 
-PARSER_VERSION = 5
+PARSER_VERSION = 7  # 6: the AI checks the outline (title, authors, headings); 7: run-in headings
 CAPTION = re.compile(r"^(figure|fig\.|table|tab\.|algorithm|listing|chart)\s*[A-Z]?\d+(\.\d+)?\s*[:.|]", re.I)
 ENDS_SENTENCE = re.compile(r"[.!?:;\"”')\]]$")
 
@@ -278,7 +280,14 @@ def block_kind(text, size, mono, body):
     return None
 
 
-def parse_pdf(data: bytes):
+def outline_completion(prompt):
+    """One short, non-streaming AI request used to label the document outline."""
+    r = client.with_options(timeout=90).chat.completions.create(
+        model=MODEL, messages=[{"role": "user", "content": prompt}], max_tokens=4000)
+    return r.choices[0].message.content or ""
+
+
+def parse_pdf(data: bytes, ai_outline=True):
     pdf = pymupdf.open(stream=data, filetype="pdf")
     outline = pdf.get_toc(simple=False)
     pages, sizes, size_hist = [], [], Counter()
@@ -361,6 +370,11 @@ def parse_pdf(data: bytes):
                 if block["format"].get("role") in ("heading", "title"):
                     block["format"].pop("role", None)
     pdf.close()
+    if ai_outline and API_KEY:
+        try:
+            print("[outline] " + apply_ai_outline(pages, body, outline_completion), flush=True)
+        except Exception as e:
+            print(f"[outline] AI outline failed ({str(e)[:150]}); using the font-based outline", flush=True)
 
     # Build paragraphs. Captions, tables, code and small print that interrupt an unfinished sentence
     # are held back and placed after that sentence ends, so the sentence reads as one.
@@ -380,7 +394,7 @@ def parse_pdf(data: bytes):
                 (held if open_sentence else paras).append(b)
                 continue
             if (open_sentence and not fmt.get("h") and fmt.get("role") == previous["format"].get("role")
-                    and re.match(r"[a-z(]", b["text"])):
+                    and (re.match(r"[a-z(]", b["text"]) or b.get("ai_body"))):
                 join_blocks(previous, b)
                 if held and ENDS_SENTENCE.search(previous["text"]):
                     paras += held
@@ -1054,6 +1068,7 @@ How to talk:
 - Answer in the language of the listener's current question, including your first words, tool updates and confirmations. Honor an explicit request to answer in another language. If they switch languages, switch with them. For a mixed-language question, use its main language and preserve quoted terms in their original language. The paper, previous turns and tool results may be in a different language.
 - Write Chinese answers, confirmations and notes in Simplified Chinese (简体中文), even when the listener, transcript or paper uses Traditional Chinese. Keep exact source strings when calling document tools.
 - Use natural spoken phrasing in that language. No markdown, bullet points, headings, asterisks or URLs. Spell out symbols when needed.
+- When the listener asks about a passage they selected, they can already see it. Never read it back, quote it in full or open with "the sentence ... means". Start straight away with the explanation.
 
 Be strictly faithful to the document:
 - When you say what the text says, base it on the document. Quote exactly when they ask you to repeat or quote something, and mention the page when it helps.
@@ -1113,7 +1128,8 @@ Other sentences in the document that match words in their question:
 
 The listener selected this exact passage in the document and is asking about it:
 \"\"\"{focus}\"\"\"
-When they say "this", "that", "it" or "these words", they mean exactly this passage. Answer about these words, using the document around them for context."""
+When they say "this", "that", "it" or "these words", they mean exactly this passage. Answer about these words, using the document around them for context.
+The listener can already see this passage on screen. Don't read it back, restate it or announce what it says before answering: start directly with the answer. Quote a few words only if you need to point at a specific part."""
 
     detected_language = language_tag(req.language)
     reply_language = detected_language or text_language(req.message)
@@ -1123,7 +1139,11 @@ When they say "this", "that", "it" or "these words", they mean exactly this pass
     system_cached = [{"type": "text", "text": part1, "cache_control": {"type": "ephemeral"}},
                      {"type": "text", "text": part2}]
     system_plain = part1 + "\n\n" + part2
-    messages = [{"role": "system", "content": system_cached}] + history + [{"role": "user", "content": req.message}]
+    question = req.message
+    if focus:
+        # Said right next to the question, where the model pays most attention.
+        question += "\n\n(Reminder for the assistant: I can see the passage I selected. Don't repeat or quote it; answer directly, in the language of my question above.)"
+    messages = [{"role": "system", "content": system_cached}] + history + [{"role": "user", "content": question}]
 
     def gen():
         if not API_KEY:
@@ -1231,6 +1251,57 @@ def config():
     except HTTPException:
         voices, tts_ok = [], False
     return {"voices": voices, "voice": DEFAULT_VOICE, "model": MODEL, "tts_ok": tts_ok, "ai_ok": bool(API_KEY)}
+
+
+class TranslateReq(BaseModel):
+    text: str
+    target: str = "zh-Hans"
+    doc_id: str = ""
+
+
+TRANSLATE_LANGS = {
+    "zh-Hans": "Simplified Chinese (简体中文)", "zh-Hant": "Traditional Chinese (繁體中文)", "en": "English",
+    "es": "Spanish", "fr": "French", "de": "German", "ja": "Japanese", "ko": "Korean", "pt": "Portuguese",
+    "it": "Italian", "ru": "Russian", "vi": "Vietnamese", "ar": "Arabic", "hi": "Hindi",
+}
+_translations: "OrderedDict[tuple, str]" = OrderedDict()
+
+
+@app.post("/api/translate")
+def translate(req: TranslateReq):
+    text = req.text.strip()[:4000]
+    if not text:
+        raise HTTPException(400, "No text to translate.")
+    if not API_KEY:
+        raise HTTPException(503, "Translation uses your AI service. Add OPENAI_API_KEY to the .env file and restart.")
+    target = TRANSLATE_LANGS.get(req.target, req.target[:40])
+    key = (text, target)
+    if key in _translations:
+        return {"translation": _translations[key]}
+    title = ""
+    if re.fullmatch(r"[a-f0-9]{16}", req.doc_id or ""):
+        try:
+            title = load_doc(req.doc_id).get("title", "")
+        except Exception:
+            title = ""
+    prompt = (f"Translate the following passage from an academic paper{f' titled “{title}”' if title else ''} into {target}.\n"
+              "Translate faithfully and completely, in natural academic language. Keep technical terms accurate; "
+              "after an important technical term you may add the original term in parentheses. Keep citations such as (Smith, 2020) or [12] as they are.\n"
+              "Reply with the translation only: no quotes, notes or explanations.\n\n" + text)
+    try:
+        r = client.with_options(timeout=60).chat.completions.create(
+            model=MODEL, messages=[{"role": "user", "content": prompt}], max_tokens=3000)
+        out = (r.choices[0].message.content or "").strip()
+    except Exception as e:
+        raise HTTPException(502, f"The translation request failed: {str(e)[:200]}")
+    if not out:
+        raise HTTPException(502, "The AI returned an empty translation. Try again.")
+    if req.target == "zh-Hans":
+        out = simplified_chinese(out, "zh")
+    _translations[key] = out
+    if len(_translations) > 500:
+        _translations.popitem(last=False)
+    return {"translation": out}
 
 
 @app.get("/")

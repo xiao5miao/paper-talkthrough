@@ -45,12 +45,43 @@ header h1{font:600 1.05rem/1.3 var(--read);margin:0;flex:1;min-width:0;white-spa
 #reader.page-view{overflow-anchor:none;scrollbar-gutter:stable}
 #reader.page-view .doc{width:max-content;min-width:100%}
 #reader.page-view #pages{flex:0 0 auto}
+#toCurrent{position:sticky;bottom:1rem;display:block;width:max-content;margin:-2.6rem 0 0 auto;z-index:5;border:1px solid var(--line);border-radius:999px;background:var(--panel,var(--page));color:var(--ink);font:500 .85rem/1 var(--ui);padding:.55rem .9rem;box-shadow:0 2px 10px rgba(0,0,0,.12);cursor:pointer}
+#toCurrent:hover{color:var(--accent)}
+#toCurrent.hidden{display:none}
 .page-zoom{display:flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--page);flex-shrink:0}
 .page-zoom button{border:0;background:none;padding:.35rem .6rem;border-radius:999px;line-height:1.5}
 .page-zoom button:hover:enabled{background:var(--panel)}
 .page-zoom button:disabled{opacity:.4;cursor:default}
 #zoomReset{min-width:4rem;font-variant-numeric:tabular-nums;font-size:.9rem}
-.text{max-width:38rem;margin:0 auto;font:400 1.2rem/1.8 var(--read)}
+.text{max-width:var(--measure,38rem);margin:0 auto;font:400 var(--fs,1.2rem)/var(--lh,1.8) var(--read)}
+/* Reading settings (Aa) */
+#readBtn{font:600 .95rem/1 var(--read);padding:.4rem .75rem}
+.readset{position:fixed;z-index:30;width:19rem;background:var(--page);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:.9rem 1rem;font-size:.9rem}
+.readset.hidden{display:none}
+.readset h3{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:.2rem 0 .45rem}
+.readset .row{display:flex;align-items:center;gap:.4rem;margin-bottom:.9rem}
+.readset .seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:1}
+.readset .seg button,.readset .step{border:0;background:none;padding:.35rem .5rem;flex:1;color:var(--ink)}
+.readset .seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent);font-weight:600}
+.readset .step{flex:0 0 2.2rem;border:1px solid var(--line);border-radius:999px;font-size:1rem}
+.readset .size{flex:1;text-align:center;font-variant-numeric:tabular-nums}
+.readset select{flex:1;padding:.35rem .5rem;border:1px solid var(--line);border-radius:8px;background:var(--page);color:var(--ink);font:inherit}
+.readset .hint{color:var(--muted);font-size:.8rem;margin:0}
+/* Translation language picker in the top bar */
+.translang{display:flex;align-items:center;gap:.4rem;border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .8rem;font-size:.9rem;color:var(--muted);flex-shrink:0}
+.translang.hidden{display:none}
+.translang select{border:0;background:none;color:var(--ink);font:inherit;padding:.25rem .2rem;cursor:pointer}
+.translang.unset{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.translang.unset select{color:var(--accent);font-weight:600}
+#trans .pick{display:flex;flex-direction:column;gap:.5rem;font:400 .92rem/1.4 var(--ui)}
+#trans .pick select{padding:.35rem .5rem;border:1px solid var(--line);border-radius:8px;background:var(--page);color:var(--ink);font:inherit}
+/* Floating translation */
+#trans{position:fixed;z-index:25;max-width:28rem;min-width:14rem;background:var(--page);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.2);padding:.6rem 2rem .7rem .8rem;font:400 1rem/1.6 var(--read);max-height:45vh;overflow:auto;user-select:text}
+#trans.hidden{display:none}
+#trans .lbl{display:block;font:600 .75rem/1.4 var(--ui);color:var(--accent);margin-bottom:.2rem}
+#trans .x{position:absolute;top:.3rem;right:.35rem;border:0;background:none;font-size:1.1rem;color:var(--muted);padding:.1rem .4rem;border-radius:6px}
+#trans .x:hover{color:var(--ink);background:var(--panel)}
+#trans .wait{color:var(--muted);font-style:italic}
 .pg{font:700 .8rem/1 var(--ui);color:var(--muted);margin:2.2rem 0 1rem;display:flex;align-items:center;gap:.6rem}
 .pg::after{content:"";flex:1;border-top:1px solid var(--line)}
 .s{border-radius:3px;cursor:pointer;transition:background-color .25s}
@@ -60,7 +91,7 @@ mark.hl.c1{background:var(--h1)} mark.hl.c2{background:var(--h2)} mark.hl.c3{bac
 mark.hl.noted{box-shadow:inset 0 -2px 0 var(--accent)}
 mark.hl.flash{outline:2px solid var(--accent);outline-offset:1px}
 .doc{display:flex;justify-content:center;gap:2rem;align-items:flex-start}
-.doc .text{flex:0 1 38rem;min-width:0;margin:0}
+.doc .text{flex:0 1 var(--measure,38rem);min-width:0;margin:0}
 #margin{flex:0 0 14rem;position:relative;align-self:stretch}
 .mnote{position:absolute;left:0;right:0;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:.45rem .6rem;font-size:.9rem;line-height:1.4;cursor:pointer;white-space:pre-wrap;transition:top .15s}
 .mnote:hover{border-color:var(--accent);border-left-color:var(--c)}
@@ -148,6 +179,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
 .chip::before{content:"✓";display:inline-block;width:0;overflow:hidden;opacity:0;font:700 .8em/1 system-ui,sans-serif;vertical-align:.05em;transition:width .15s,opacity .15s}
 .chip:hover{color:var(--ink);background:color-mix(in srgb,var(--line) 45%,transparent)}
 .chip[aria-pressed="true"]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.chip[data-skip]:not([aria-pressed="true"]):not(:hover){opacity:.6}
 .chip[aria-pressed="true"]::before{width:1.05em;opacity:1}
 .call{display:flex;align-items:center;justify-content:flex-end;gap:1rem}
 .call .barge{font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:.45rem;white-space:nowrap}
@@ -185,10 +217,22 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
       <button id="zoomReset" type="button" title="Fit to width">100%</button>
       <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
     </div>
+    <label class="translang hidden" id="transWrap" title="Select text in the document, then choose Translate"><span>Translate to</span><select id="transLang" aria-label="Translation language"></select></label>
+    <button class="btn hidden" id="readBtn" type="button" title="Reading settings: text size, line width, translation language" aria-haspopup="true" aria-expanded="false">Aa</button>
     <button class="btn hidden" id="viewBtn">Page view</button>
     <button class="btn hidden" id="exportBtn">Export PDF</button>
     <button class="btn hidden" id="home">Library</button>
   </header>
+  <div class="readset hidden" id="readSet" role="dialog" aria-label="Reading settings">
+    <h3>Text size</h3>
+    <div class="row"><button class="step" id="fsDown" type="button" aria-label="Smaller text">A−</button><span class="size" id="fsVal">19</span><button class="step" id="fsUp" type="button" aria-label="Larger text">A+</button></div>
+    <h3>Line width</h3>
+    <div class="row"><div class="seg" id="measureSeg"><button type="button" data-v="32rem">Narrow</button><button type="button" data-v="38rem">Medium</button><button type="button" data-v="50rem">Wide</button><button type="button" data-v="100%">Full</button></div></div>
+    <h3>Line spacing</h3>
+    <div class="row"><div class="seg" id="lhSeg"><button type="button" data-v="1.5">Tight</button><button type="button" data-v="1.8">Normal</button><button type="button" data-v="2.1">Loose</button></div></div>
+    <p class="hint" style="margin:-.4rem 0 0">These apply to Text view.</p>
+  </div>
+  <div id="trans" class="hidden" role="status" aria-live="polite"><button class="x" type="button" aria-label="Close translation">×</button><span class="lbl"></span><div class="out"></div></div>
   <div class="main">
     <nav class="toc-panel" id="contentsPanel" aria-label="Table of contents" hidden>
       <div class="toc-heading"><h2>Contents</h2><button class="toc-close" type="button" aria-label="Close table of contents">×</button></div>
@@ -207,6 +251,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
         <div class="recent hidden" id="recent"><h3>My library</h3><div id="recentList"></div></div>
       </div>
       <div class="doc"><div class="text reader-content" id="text"></div><div id="pages" class="hidden"></div><div id="margin" aria-label="Notes in the margin"></div></div>
+      <button id="toCurrent" class="hidden" type="button" title="Scroll to the sentence being read">↓ Current sentence</button>
     </div>
     <aside>
       <div class="tabs" role="tablist">
@@ -246,7 +291,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
     <div class="call">
       <span id="callState" class="hidden" role="status"><span class="dot"></span><span id="callText"></span></span>
       <span class="keys" id="keys">Space play/pause</span>
-      <label class="barge" title="Talk over the AI to interrupt it. Works best with headphones."><input type="checkbox" id="barge" checked> Interrupt by talking</label>
+      <label class="barge" title="On: you can also interrupt the AI just by talking (use headphones). The Space key always interrupts."><input type="checkbox" id="barge" checked> Interrupt by talking</label>
       <button class="talk" id="talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg><span id="talkLabel">Call</span></button>
     </div>
   </div>
@@ -312,7 +357,7 @@ async function showLibrary(){
   S.sents = []; S.figures = []; S.hls = []; S.chat = []; editingId = null;
   $('#msgs').innerHTML = ''; $('#noteList').innerHTML = ''; $('#live').textContent = ''; $('#convTitle').textContent = '';
   $('#pages').innerHTML = ''; $('#pages').classList.add('hidden'); $('#text').classList.remove('hidden'); $('#margin').innerHTML = '';
-  $('#viewBtn').classList.add('hidden'); $('#exportBtn').classList.add('hidden');
+  $('#viewBtn').classList.add('hidden'); $('#exportBtn').classList.add('hidden'); $('#readBtn').classList.add('hidden'); $('#transWrap').classList.add('hidden'); closeReadSet(); closeTranslation();
   $('#empty').classList.remove('hidden'); $('#text').innerHTML = ''; $('#home').classList.add('hidden');
   $('#title').textContent = 'PaperTalkthrough'; $('#where').textContent = '';
   try{
@@ -361,7 +406,7 @@ async function openDoc(id){
   pageZoom.setActive(false);
   $('#pages').innerHTML = ''; $('#pages').classList.add('hidden'); $('#text').classList.remove('hidden');
   render();
-  $('#viewBtn').classList.remove('hidden'); $('#exportBtn').classList.remove('hidden'); $('#viewBtn').textContent = 'Page view';
+  $('#viewBtn').classList.remove('hidden'); $('#exportBtn').classList.remove('hidden'); $('#readBtn').classList.remove('hidden'); $('#transWrap').classList.remove('hidden'); $('#viewBtn').textContent = 'Page view';
   try{
     S.geo = await (await api('/api/geo/' + id)).json();
     G = {bySent: [], byPage: {}};
@@ -404,6 +449,7 @@ function highlight(i, force){
     const r = e.getBoundingClientRect(), R = $('#reader').getBoundingClientRect();
     if (force || r.top < R.top + R.height*.2 || r.bottom > R.top + R.height*.7) e.scrollIntoView({block:'center', behavior: force ? 'auto' : 'smooth'});
   }
+  updateToCurrent();
 }
 const excerpt = (i, n=90) => { const t = S.sents[i]?.t || ''; return t.length > n ? t.slice(0, n) + '…' : t; };
 
@@ -714,16 +760,72 @@ function setMode(m){
 function stopEverything(){ stopRec(); aiAbort?.abort(); stopAudio(); setMode('idle'); }
 
 /* ---------------- page view (the original PDF pages) ---------------- */
-function setView(v){
+function setView(v, keepPlace){
   if (v === 'page' && !S.geo){ alert('Page view and export need the original PDF. Open this PDF again with "Open a PDF" (your notes are kept).'); return; }
+  // Remember which sentence you were looking at, and where on screen it was
+  const spot = keepPlace && S.sents.length ? visibleSentence() : null;
+  const R0 = $('#reader').getBoundingClientRect();
+  const offset = spot != null ? (sentenceTop(spot) ?? R0.top) - R0.top : 0;
   S.view = v; pref.set('view', v); deselect();
   $('#text').classList.toggle('hidden', v === 'page'); $('#pages').classList.toggle('hidden', v !== 'page');
   $('#viewBtn').textContent = v === 'page' ? 'Text view' : 'Page view';
   if (v === 'page' && !$('#pages').children.length) buildPages();
   pageZoom.setActive(v === 'page');
   if (v === 'page') drawHls();
-  highlight(readingPosition(), true); layoutNotes();
+  if (spot == null) highlight(readingPosition(), true);
+  else {
+    lastUserScroll = Date.now();  // don't jump to the sentence being read
+    highlight(readingPosition());
+    scrollToSentence(spot, offset);
+    requestAnimationFrame(() => { scrollToSentence(spot, offset); updateToCurrent(); });
+  }
+  layoutNotes();
   contents?.refresh();
+  updateToCurrent();
+}
+// The sentence near the top of what you're looking at
+function visibleSentence(){
+  const R = $('#reader').getBoundingClientRect();
+  for (let y = R.top + R.height * .2; y < R.bottom - 20; y += 12){
+    if (S.view === 'page'){
+      const wrap = [...document.querySelectorAll('.pgwrap')].find(w => { const r = w.getBoundingClientRect(); return r.top <= y && r.bottom >= y; });
+      if (!wrap) continue;
+      const r = wrap.getBoundingClientRect();
+      for (let x = r.left + r.width * .08; x < r.right; x += r.width * .06){ const k = wordAt(x, y); if (k >= 0) return S.geo.words[k][0]; }
+    } else {
+      const T = $('#text').getBoundingClientRect();
+      for (const x of [T.left + T.width * .5, T.left + T.width * .2, T.left + T.width * .8]){
+        const s = document.elementFromPoint(x, y)?.closest('.s[data-i]'); if (s) return +s.dataset.i;
+      }
+    }
+  }
+  return null;
+}
+// Where a sentence starts on screen (in the current view)
+function sentenceTop(i){
+  if (S.view === 'page'){
+    const r = G?.bySent[i]; if (!r) return null;
+    const w = S.geo.words[r[0]], wrap = document.querySelector(`.pgwrap[data-pg="${w[3]}"]`); if (!wrap) return null;
+    const box = wrap.getBoundingClientRect();
+    return box.top + w[5] / S.geo.pages[w[3] - 1][1] * box.height;
+  }
+  const e = el(i); if (!e) return null;
+  ReaderTypography.reveal(e);
+  return e.getBoundingClientRect().top;
+}
+function scrollToSentence(i, offset){
+  const top = sentenceTop(i); if (top == null) return;
+  const reader = $('#reader');
+  reader.scrollTop += top - (reader.getBoundingClientRect().top + offset);
+}
+// "Current sentence" button: shown when the sentence being read is off screen
+function updateToCurrent(){
+  const b = $('#toCurrent');
+  if (!S.sents.length || $('#text').closest('.doc').offsetParent === null){ b.classList.add('hidden'); return; }
+  const top = sentenceTop(readingPosition()), R = $('#reader').getBoundingClientRect();
+  const off = top == null || top < R.top || top > R.bottom - 30;
+  b.classList.toggle('hidden', !off);
+  if (off && top != null) b.textContent = (top < R.top ? '↑' : '↓') + ' Current sentence';
 }
 function buildPages(){
   const box = $('#pages'); box.innerHTML = '';
@@ -894,7 +996,9 @@ const swatches = cur => [1,2,3,4].map(c => `<button class="sw${cur == c ? ' on' 
 // 1) Dragged across text: highlight it
 function selectionMenu(sel){
   pendingSel = sel;
-  showMenu(sel.rect, swatches(0) + '<span class="sep"></span><button data-act="note">Highlight + note</button><button data-act="ask">Ask about this</button>', (act, c) => {
+  showMenu(sel.rect, swatches(0) + '<span class="sep"></span><button data-act="note">Highlight + note</button><button data-act="read">Read from here</button><button data-act="ask">Ask about this</button><button data-act="trans">Translate</button>', (act, c) => {
+    if (act === 'read'){ getSelection().removeAllRanges(); deselect(); readFrom(sel.s1); return; }
+    if (act === 'trans'){ const r = sel.rect; deselect(); translate(hlText(sel.s1, sel.o1, sel.s2, sel.o2, 3000), r); return; }
     if (act === 'ask'){
       const focus = {text: hlText(sel.s1, sel.o1, sel.s2, sel.o2, 3000)};
       getSelection().removeAllRanges(); deselect(); startCall(sel.s1, focus); return;
@@ -909,9 +1013,10 @@ function selectionMenu(sel){
 // 2) Clicked an existing highlight
 function highlightMenu(h, rect){
   showMenu(rect, swatches(h.c) + '<span class="sep"></span>' +
-    `<button data-act="note">${h.note ? 'Edit note' : 'Add note'}</button><button data-act="read">Read from here</button><button data-act="ask">Ask about this</button><button data-act="del">Delete</button>`,
+    `<button data-act="note">${h.note ? 'Edit note' : 'Add note'}</button><button data-act="read">Read from here</button><button data-act="ask">Ask about this</button><button data-act="trans">Translate</button><button data-act="del">Delete</button>`,
     (act, c) => {
       deselect();
+      if (act === 'trans') translate(hlText(h.s1, h.o1, h.s2, h.o2, 3000), rect);
       if (act === 'color'){ h.c = +c; refresh(h); }
       if (act === 'note') openEditor(h.id);
       if (act === 'read') readFrom(h.s1);
@@ -928,8 +1033,10 @@ function select(i, scroll){
   else { e = el(i); ReaderTypography.reveal(e); e?.classList.add('sel'); }
   if (!e) return;
   if (scroll) e.scrollIntoView({block:'center'});
-  showMenu(e.getBoundingClientRect(), '<button data-act="read">Read from here</button><button data-act="mark">Highlight sentence</button><button data-act="ask">Ask about this</button>', act => {
+  const box = e.getBoundingClientRect();
+  showMenu(box, '<button data-act="read">Read from here</button><button data-act="mark">Highlight sentence</button><button data-act="ask">Ask about this</button><button data-act="trans">Translate</button>', act => {
     deselect();
+    if (act === 'trans') translate(S.sents[i].t, box);
     if (act === 'read') readFrom(i);
     if (act === 'mark'){ const h = {id:newId(), s1:i, o1:0, s2:i, o2:S.sents[i].t.length, c:1, note:'', text:S.sents[i].t.slice(0,300)}; S.hls.push(h); S.hls.sort(byPos); refresh(h); }
     if (act === 'ask') startCall(i, {text: S.sents[i].t});
@@ -1030,7 +1137,9 @@ $('#clearChat').onclick = () => {
   if (['listening','thinking','speaking'].includes(S.mode)) endCall(false);
   S.chat = []; renderChat(); saveNow();
 };
-$('#viewBtn').onclick = () => setView(S.view === 'page' ? 'text' : 'page');
+$('#viewBtn').onclick = () => setView(S.view === 'page' ? 'text' : 'page', true);
+$('#toCurrent').onclick = () => { lastUserScroll = 0; highlight(readingPosition(), true); updateToCurrent(); };
+{ let pending = false; $('#reader').addEventListener('scroll', () => { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; updateToCurrent(); }); }, {passive:true}); }
 $('#exportBtn').onclick = async () => {
   if (!S.geo){ alert('Export needs the original PDF. Open this PDF again with "Open a PDF" (your notes are kept).'); return; }
   clearTimeout(saveTimer); await saveNow();
@@ -1083,15 +1192,112 @@ document.querySelectorAll('.chip[data-skip]').forEach(b => {
 const readable = i => S.sents[i] && !(S.sents[i].k && skipSet.has(S.sents[i].k));
 function nextReadable(i, n){ const out = []; for (let j = i + 1; j < S.sents.length && out.length < n; j++) if (readable(j)) out.push(j); return out; }
 
-$('#barge').onchange = () => pref.set('barge', $('#barge').checked ? '1' : '0');
+/* ---------------- reading settings (Text view) ---------------- */
+const LANGS = [['zh-Hans','简体中文'],['zh-Hant','繁體中文'],['en','English'],['es','Español'],['fr','Français'],['de','Deutsch'],
+  ['ja','日本語'],['ko','한국어'],['pt','Português'],['it','Italiano'],['ru','Русский'],['vi','Tiếng Việt'],['ar','العربية'],['hi','हिन्दी']];
+// No default: the reader chooses their second language the first time.
+const langOptions = () => '<option value="" disabled>Choose a language…</option>' + LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+function setTransLang(v){
+  pref.set('translang', v); $('#transLang').value = v;
+  $('#transWrap').classList.toggle('unset', !v);
+}
+$('#transLang').innerHTML = langOptions();
+setTransLang(LANGS.some(([c]) => c === pref.get('translang', '')) ? pref.get('translang', '') : '');
+$('#transLang').onchange = () => { setTransLang($('#transLang').value); $('#transLang').blur(); };
+const readSettings = {fs: +pref.get('fs', '19'), measure: pref.get('measure', '38rem'), lh: pref.get('lh', '1.8')};
+function applyReadSettings(){
+  const t = $('#text');
+  t.style.setProperty('--fs', readSettings.fs + 'px');
+  t.style.setProperty('--measure', readSettings.measure);
+  t.style.setProperty('--lh', readSettings.lh);
+  $('#fsVal').textContent = readSettings.fs;
+  document.querySelectorAll('#measureSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === readSettings.measure));
+  document.querySelectorAll('#lhSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === readSettings.lh));
+}
+function changeReadSettings(k, v){
+  // Keep the sentence you're looking at in the same place while the text reflows
+  const spot = S.sents.length && S.view === 'text' ? visibleSentence() : null;
+  const R = $('#reader').getBoundingClientRect(), off = spot != null ? (sentenceTop(spot) ?? R.top) - R.top : 0;
+  readSettings[k] = v; pref.set(k, String(v)); applyReadSettings();
+  if (spot != null) scrollToSentence(spot, off);
+  layoutNotes(); updateToCurrent();
+}
+$('#fsDown').onclick = () => changeReadSettings('fs', Math.max(14, readSettings.fs - 1));
+$('#fsUp').onclick = () => changeReadSettings('fs', Math.min(32, readSettings.fs + 1));
+$('#measureSeg').onclick = e => { const b = e.target.closest('button'); if (b) changeReadSettings('measure', b.dataset.v); };
+$('#lhSeg').onclick = e => { const b = e.target.closest('button'); if (b) changeReadSettings('lh', b.dataset.v); };
+function closeReadSet(){ $('#readSet').classList.add('hidden'); $('#readBtn').setAttribute('aria-expanded', 'false'); }
+$('#readBtn').onclick = e => {
+  e.stopPropagation();
+  const box = $('#readSet');
+  if (!box.classList.contains('hidden')){ closeReadSet(); return; }
+  box.classList.remove('hidden'); $('#readBtn').setAttribute('aria-expanded', 'true');
+  const r = $('#readBtn').getBoundingClientRect();
+  box.style.top = (r.bottom + 8) + 'px';
+  box.style.left = Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, r.right - box.offsetWidth)) + 'px';
+};
+document.addEventListener('mousedown', e => {
+  if (!$('#readSet').classList.contains('hidden') && !e.target.closest('#readSet,#readBtn')) closeReadSet();
+  if (!$('#trans').classList.contains('hidden') && !e.target.closest('#trans,#tools')) closeTranslation();
+});
+applyReadSettings();
+
+/* ---------------- translation of selected text ---------------- */
+let transAbort = null;
+function closeTranslation(){ transAbort?.abort(); $('#trans').classList.add('hidden'); }
+$('#trans .x').onclick = closeTranslation;
+async function translate(text, rect){
+  text = (text || '').trim(); if (!text) return;
+  getSelection().removeAllRanges();
+  const lang = $('#transLang').value, name = LANGS.find(([c]) => c === lang)?.[1] || lang;
+  const box = $('#trans'), out = box.querySelector('.out');
+  if (!lang){
+    box.querySelector('.lbl').textContent = 'Translate';
+    out.className = 'out pick';
+    out.innerHTML = '<span>Which language should I translate into? You can change it later at the top of the page.</span><select aria-label="Translation language">' + langOptions() + '</select>';
+    const pick = out.querySelector('select'); pick.value = '';
+    pick.onchange = () => { setTransLang(pick.value); translate(text, rect); };
+    box.classList.remove('hidden');
+    box.style.top = Math.min(innerHeight - box.offsetHeight - 10, rect.bottom + 10) + 'px';
+    box.style.left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 10, rect.left)) + 'px';
+    pick.focus();
+    return;
+  }
+  box.querySelector('.lbl').textContent = 'Translation · ' + name;
+  out.className = 'out wait'; out.textContent = 'Translating…';
+  box.classList.remove('hidden');
+  const place = () => {
+    const below = rect.bottom + 10, h = box.offsetHeight;
+    box.style.top = (below + h > innerHeight - 10 ? Math.max(10, rect.top - h - 10) : below) + 'px';
+    box.style.left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 10, rect.left)) + 'px';
+  };
+  place();
+  transAbort?.abort(); const ctl = transAbort = new AbortController();
+  try{
+    const r = await fetch('/api/translate', {method:'POST', headers:{'Content-Type':'application/json'}, signal:ctl.signal,
+      body: JSON.stringify({text, target: lang, doc_id: S.id})});
+    const d = await r.json().catch(() => ({}));
+    if (ctl !== transAbort) return;
+    out.className = 'out';
+    out.textContent = r.ok ? d.translation : (d.detail || 'Translation failed.');
+    out.dir = 'auto';
+  }catch(e){
+    if (e.name === 'AbortError') return;
+    out.className = 'out'; out.textContent = 'Couldn’t reach the server for a translation.';
+  }
+  place();
+}
+
+// Blur afterwards: a focused checkbox would swallow the Space key that interrupts the AI.
+$('#barge').onchange = () => { pref.set('barge', $('#barge').checked ? '1' : '0'); $('#barge').blur(); };
 document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => openTab(b.dataset.tab));
 document.addEventListener('keydown', e => {
-  if (e.target.closest('textarea,input,select,.toc-panel,.toc-toggle,.library-context-menu,.library-rename-dialog,.library-more') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('textarea,input:not([type=checkbox]),select,.toc-panel,.toc-toggle,.library-context-menu,.library-rename-dialog,.library-more') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Space'){ e.preventDefault();
     if (S.mode === 'speaking' || S.mode === 'thinking') interruptAI();
     else if (S.mode === 'reading') pauseReading();
     else if (S.mode === 'idle') startReading(); }
-  if (e.key === 'Escape') deselect();
+  if (e.key === 'Escape'){ deselect(); closeTranslation(); closeReadSet(); }
 });
 addEventListener('pagehide', saveNow);
 init();

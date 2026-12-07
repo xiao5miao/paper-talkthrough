@@ -35,9 +35,9 @@ def numbered_heading_depth(text, allow_lowercase=False):
             parts = prefix.split(".")
             if len(parts[0]) > 3 or any(len(part) > 1 and part.startswith("0") for part in parts):
                 return None  # a year at the start of a paragraph is not a section number
-            if (len(parts) > 1 and rest[:1].isascii() and rest[:1].islower()
+            if (rest[:1].isascii() and rest[:1].islower()
                     and not allow_lowercase and not SECTION.fullmatch(rest)):
-                return None  # measurements such as "1.23 standard deviations"
+                return None  # measurements such as "1.23 standard deviations", or a line such as "3 match the data"
             depth = 1 + prefix.count(".")
         else:
             if text[len(prefix):len(prefix) + 1] not in (".", ")") and not rest.isupper():
@@ -108,11 +108,46 @@ def font_stats(spans):
     }
 
 
+def split_run_in_heading(words, lines):
+    """A run-in heading ("Is Research Ethical?. Perhaps the most ...") shares a line with the
+    body text. Split that line where the bold heading ends, so the heading becomes its own block.
+    Only the first line that isn't entirely bold is considered, so bold words later in a
+    paragraph are left alone. Returns (words, lines, index of the heading's last line or None)."""
+    for li, line in enumerate(lines):
+        spans = [s for s in line["spans"] if s["text"].strip()]
+        if not spans:
+            continue
+        bold = [bool(emphasis(s) & 1) for s in spans]
+        if all(bold):
+            continue  # a wrapped heading can fill whole lines before the body starts
+        if not bold[0]:
+            return words, lines, None
+        k = bold.index(False)
+        head = "".join(s["text"] for s in spans[:k]).strip()
+        if not re.search(r"[.:?!\u2014\u2013]$", head) or len(head.split()) > 25:
+            return words, lines, None
+        cut = spans[k]["bbox"][0] - .1
+        first = {**line, "spans": [s for s in line["spans"] if s["bbox"][0] < cut]}
+        rest = {**line, "spans": [s for s in line["spans"] if s["bbox"][0] >= cut]}
+        lines = lines[:li] + [first, rest] + lines[li + 1:]
+        moved = []
+        for w in words:
+            n = w[6]
+            if n > li or (n == li and w[0] >= cut):
+                w = (*w[:6], n + 1, *w[7:])
+            moved.append(w)
+        return moved, lines, li
+    return words, lines, None
+
+
 def split_font_blocks(words, source, preserve=False, heading_keys=()):
     """Separate a heading and body that the PDF has put in one text block."""
     lines = source.get("lines", [])
     if not lines:
         return [(words, font_stats([]), [], True)]
+    run_in = None
+    if not preserve:
+        words, lines, run_in = split_run_in_heading(words, lines)
     if preserve:
         spans = [s for line in lines for s in line["spans"]]
         return [(words, font_stats(spans), spans, all(abs(line.get("dir", (1, 0))[0]) > .9 for line in lines))]
@@ -152,7 +187,10 @@ def split_font_blocks(words, source, preserve=False, heading_keys=()):
             continue
         spans = [s for i in indices for s in lines[i]["spans"]]
         horizontal = all(abs(lines[i].get("dir", (1, 0))[0]) > .9 for i in indices)
-        result.append((ws, font_stats(spans), spans, horizontal))
+        stats = font_stats(spans)
+        if run_in is not None and run_in in indices and stats["bold"] >= .7:
+            stats["run_in"] = True  # a bold heading that the body text followed on the same line
+        result.append((ws, stats, spans, horizontal))
     return result
 
 
@@ -204,7 +242,7 @@ def assign_typography(pages, body, outline=()):
         short = len(text) <= 220 and len(text.split()) <= 28 and b["lines"] <= 4
         named = bool(SECTION.fullmatch(section_name(text)))
         numbered = numbered_heading_depth(text) is not None and b["lines"] <= 2 and size >= body * .9
-        styled = size >= body * 1.14 or (
+        styled = size >= body * 1.14 or (b["stats"].get("run_in") and size >= body * .9) or (
             size >= body * .9 and b["stats"]["bold"] >= .7 and not re.search(r"[.!?;,]$", text)
         ) or (
             size >= body * .98 and b["stats"]["italic"] >= .8 and len(text.split()) <= 12
