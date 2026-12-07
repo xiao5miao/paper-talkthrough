@@ -6,5 +6,16 @@ openai>=1.30
 pymupdf>=1.24
 pysbd>=0.3.4
 kokoro-onnx>=0.4
+misaki[zh]>=0.9.4,<0.10
+opencc>=1.1.9,<2
+regex
+espeakng-loader>=0.2.4,<1
+faster-whisper>=1.1,<2
+py3langid>=0.3,<1
+langcodes>=3.4,<4
+huggingface-hub>=1.0,<3
+onnxruntime>=1.20
+# Keep the audio-decoding API used by faster-whisper 1.x.
+av>=11,<17
 numpy
 ddgs

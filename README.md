@@ -17,6 +17,11 @@ It runs on your own computer. The reading voice is free and works offline; only 
 ## What it can do
 
 - **Reads PDFs aloud** in a natural voice ([Kokoro](https://github.com/thewh1teagle/kokoro-onnx)), highlighting each sentence as it goes. Click any sentence to jump there.
+- **Formats every new import automatically** with a document title, section and subsection headings, body text, and captions. Uses the PDF's fonts, section numbering and bookmarks to recover its hierarchy in both desktop and phone text views.
+- **Table of contents** stays beside the desktop reader and highlights the section in view as you scroll. Click a heading to jump to it in text or PDF page view; on smaller screens, open the Contents menu.
+- **Figures in text view** keep their original position and captions, including vector charts and multi-panel figures. Images scale to the reading column on desktop and phone; click one to open a larger view.
+- **Rename library documents** by right-clicking a file or opening its ⋯ menu, then choosing **Rename…**. Names are saved with your library and keep the document's reading progress, highlights and notes.
+- **Save a PDF from the library** with **⋯ → Save as…**. Choose a file name and save a copy with its saved highlights and notes. Browsers with a file picker also let you choose the destination folder; other browsers download the named PDF.
 - **Live voice calls with an AI** about the paper. The AI sees the whole document and knows exactly where you stopped. Talk over it to interrupt, as on a phone call.
 - **Voice commands during a call**: "move on", "repeat that", "go back".
 - **Highlights and margin notes**: drag across text to highlight it and add a note. You can also ask the AI to do it ("highlight that in green", "note next to this sentence: compare with chapter 2").
@@ -30,7 +35,7 @@ It runs on your own computer. The reading voice is free and works offline; only 
 
 - A **Windows or Mac** computer with about 1 GB of free disk space
 - **Python 3.10, 3.11 or 3.12** (3.12 recommended)
-- **Google Chrome** or **Microsoft Edge** (needed for talking to the AI by voice)
+- A browser with microphone access, such as Chrome, Edge, Firefox or Safari.
 - An **API key** for an AI service that speaks the "OpenAI-compatible" format. Almost all do: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, DeepSeek, and many university or company AI gateways. Reading aloud works without a key; only the AI calls need one.
 
 ## Setup (about 15 minutes, one time only)
@@ -118,8 +123,10 @@ Your browser opens **http://localhost:8000**. If it doesn't, open that address y
 
 1. Click **Open a PDF** and choose a paper. It must be a PDF with selectable text; a scanned image of pages won't work.
 2. Press **▶** (or the **Space** bar) to start reading.
-3. Press **Call** and just talk. The first time, allow the microphone. Pause for about two seconds when you're done; the AI answers out loud.
+3. Press **Call**, allow microphone access and wait for **Listening**. Ask a question and pause for about two seconds. Call detects the language of each question and answers aloud in that language. You can switch languages between questions in the same call.
 4. Say **"move on"** or press **Hang up & keep reading** to continue from the sentence where you stopped.
+
+Chat and Call display Chinese replies in Simplified Chinese. Call uses the voice you chose under **Voice** for English and Mandarin replies. For example, `am_michael` can read a Mandarin explanation of an English paper. For languages that need another synthesizer, the app looks for a matching local voice and can download a language-specific model. The browser can also use a matching installed voice. If audio is unavailable, the written reply stays visible. [MMS voice models and license](https://huggingface.co/willwade/mms-tts-multilingual-models-onnx)
 
 **During a call you can say:**
 
@@ -137,6 +144,7 @@ Your browser opens **http://localhost:8000**. If it doesn't, open that address y
 - **Drag across text:** highlight it, add a note, or ask about exactly those words.
 - **Click a highlight:** change its color, edit its note, or delete it.
 - **Page view** (top right): switch between the clean text and the original PDF pages.
+- **Zoom in Page view:** pinch on your trackpad, or hold Ctrl (⌘ on Mac) while scrolling the mouse wheel. Use the − / + buttons for steps from 50% to 400%; click the percentage to fit the page to the available width.
 - **Export PDF** (top right): download a copy of the PDF with your highlights and notes.
 - **Skip** (bottom bar): choose what not to read aloud: Citations, Captions, Tables, Code, Small print.
 - **Interrupt by talking** (next to Call): when on, you can talk over the AI to interrupt it. Use headphones; otherwise the AI may hear itself through your speakers.
@@ -170,7 +178,7 @@ You only need to do this once. After that:
 
 - **Reading aloud** happens entirely on your computer and is free.
 - **AI calls** cost money through your provider. Each question sends the document text and the recent conversation. With a small model, a question about a typical paper usually costs a few cents or less. Many providers cache the document between questions, which makes follow-up questions cheaper. The terminal window shows how many tokens each answer used.
-- **What leaves your computer:** the document text and your questions go to the AI provider you chose. Your spoken words are turned into text by your browser's speech recognition; in Chrome this uses Google's servers. Web searches go to the search services listed above.
+- The document text and your transcribed questions go to your chosen AI provider. Whisper transcribes recordings on the computer running PaperTalkthrough. Web searches go to the search services listed above.
 - **What stays on your computer:** the PDFs, your notes, highlights and conversations, in the `library` folder.
 
 ## Troubleshooting
@@ -183,7 +191,7 @@ You only need to do this once. After that:
 | `Fill in OPENAI_BASE_URL and OPENAI_API_KEY` | The `.env` file is missing or wasn't saved. On Windows, check it isn't named `.env.txt` (run `dir /a`; if needed, `ren .env.txt .env`). |
 | The voice says the model files are missing | Run `py download_models.py` again. |
 | The AI never answers or shows an error | Run `py check_gateway.py` and fix whatever it reports. |
-| The microphone doesn't hear you | Use Chrome or Edge, allow the microphone (icon in the address bar), and keep the PaperTalkthrough tab in front: browsers pause speech recognition in background tabs. |
+| The microphone doesn’t hear you | Open the localhost or HTTPS address, allow microphone access and keep the tab in front. Wait for **Listening** before speaking. The first call downloads the multilingual Whisper model. |
 | "Failed to fetch" when opening a PDF | The program stopped. Look at the terminal window for an error message. |
 | No text appears for a PDF | It's probably a scanned PDF (pictures of pages). It needs OCR (text recognition) first. |
 | Two-column papers read in the wrong order | Some PDFs store their text in an unusual order. Please open an issue with the paper. |

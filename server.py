@@ -12,26 +12,39 @@ import bisect
 import hashlib
 import heapq
 import itertools
-import io
 import json
 import os
 import re
 import shutil
+import tempfile
 import traceback
 import threading
-import wave
 import webbrowser
 from collections import Counter, OrderedDict
 from pathlib import Path
 
-import numpy as np
 import pymupdf
 import pysbd
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAI
 from pydantic import BaseModel
+
+from speech_input import speech_model, transcribe_audio
+from call_speech import (KOKORO_ESPEAK, ReplySpeech, ReplyText, kokoro_g2p, language_tag,
+                         mandarin_phonemes, multilingual_audio, simplified_chinese, text_language, to_wav)
+
+from pdf_figures import FIGURE_CAPTION, anchor_figures, extract_figures
+from pdf_typography import (
+    assign_typography,
+    emphasis_runs,
+    heading_key,
+    is_heading_continuation,
+    join_blocks,
+    split_font_blocks,
+)
 
 ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
@@ -56,6 +69,29 @@ WEB_SEARCH_MODEL = os.getenv("WEB_SEARCH_MODEL", "")
 _extra_headers = {"x-portkey-api-key": API_KEY} if BASE_URL and "portkey" in BASE_URL else None
 client = OpenAI(base_url=BASE_URL, api_key=API_KEY or "missing", default_headers=_extra_headers)
 app = FastAPI()
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+
+
+@app.post("/api/speech/prepare")
+def prepare_speech():
+    speech_model()
+    return {"ok": True}
+
+
+@app.post("/api/speech/transcribe")
+def transcribe_speech(file: UploadFile = File(...), language: str | None = Form(None)):
+    return transcribe_audio(file.file.read(6 * 1024 * 1024 + 1), language)
+
+
+@app.middleware("http")
+async def fresh_reader_data(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/m", "/api/library") or path.startswith(("/api/doc/", "/api/geo/")):
+        # Sentence indices and PDF coordinates must come from the current
+        # import, including after a parser update or a saved title change.
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 # ---------------------------------------------------------------- voice (Kokoro)
 _kokoro = None
@@ -63,34 +99,25 @@ _kokoro_lock = threading.Lock()
 _tts_cache: "OrderedDict[tuple, bytes]" = OrderedDict()
 # Speech always goes first: page drawing pauses while any speech is being generated
 _tts_busy = 0
-_tts_busy_lock = threading.Lock()
+_tts_lock = threading.Lock()
 
 
 def kokoro():
     global _kokoro
-    if _kokoro is None:
-        onnx, voices = MODEL_DIR / "kokoro-v1.0.onnx", MODEL_DIR / "voices-v1.0.bin"
-        if not (onnx.exists() and voices.exists()):
-            raise HTTPException(503, "Voice model files are missing. Run: python download_models.py")
-        from kokoro_onnx import Kokoro
-        _kokoro = Kokoro(str(onnx), str(voices))
+    with _kokoro_lock:
+        if _kokoro is None:
+            onnx, voices = MODEL_DIR / "kokoro-v1.0.onnx", MODEL_DIR / "voices-v1.0.bin"
+            if not (onnx.exists() and voices.exists()):
+                raise HTTPException(503, "Voice model files are missing. Run: python download_models.py")
+            from kokoro_onnx import Kokoro
+            _kokoro = Kokoro(str(onnx), str(voices))
     return _kokoro
-
-
-def to_wav(samples, sr) -> bytes:
-    pcm = (np.clip(samples, -1, 1) * 32767).astype(np.int16)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(pcm.tobytes())
-    return buf.getvalue()
 
 
 class TTSReq(BaseModel):
     text: str
     voice: str = DEFAULT_VOICE
+    language: str = "en"
     speed: float = 1.0
     session: str = ""  # one per open browser tab
     gen: int = 0       # goes up every time you jump, stop or interrupt; older requests are dropped
@@ -135,38 +162,69 @@ def end_turn():
         _sched.notify_all()
 
 
+def cached_audio(key):
+    with _tts_lock:
+        data = _tts_cache.get(key)
+        if data is not None:
+            _tts_cache.move_to_end(key)
+        return data
+
+
+def synthesize(text, language, voice, speed):
+    base = language.split("-")[0]
+    voice = voice or DEFAULT_VOICE
+    if base in ("en", "zh") or base in KOKORO_ESPEAK:
+        try:
+            engine = kokoro()
+            if voice in engine.get_voices():
+                if base == "en":
+                    samples, sr = engine.create(text, voice=voice, speed=speed, lang="en-us")
+                    return to_wav(samples, sr)
+                phonemes = mandarin_phonemes(engine, text) if base == "zh" else kokoro_g2p(base)(text)[0]
+                if phonemes:
+                    samples, sr = engine.create(phonemes, voice=voice, speed=speed, is_phonemes=True)
+                    return to_wav(samples, sr)
+        except (ImportError, HTTPException, RuntimeError, ValueError):
+            pass  # Local alternatives can pronounce words that this model cannot synthesize.
+    return multilingual_audio(text, language, speed, voice)
+
+
 @app.post("/api/tts")
 def tts(req: TTSReq):
     text = req.text.strip()[:2000]
     if not text:
         raise HTTPException(400, "No text")
-    key = (text, req.voice, round(req.speed, 2))
-    if key in _tts_cache:
-        _tts_cache.move_to_end(key)
-        return Response(_tts_cache[key], media_type="audio/wav")
+    language = text_language(text, req.language)
+    headers = {"Content-Language": language}
+    speed = max(0.5, min(2.0, req.speed))
+    key = (text, language, req.voice, round(speed, 2))
+    data = cached_audio(key)
+    if data is not None:
+        return Response(data, media_type="audio/wav", headers=headers)
     global _tts_busy
-    k = kokoro()
-    with _tts_busy_lock:
+    with _tts_lock:
         _tts_busy += 1
     try:
         if not take_turn(req.session, req.gen, req.prio):
-            if key in _tts_cache:
-                return Response(_tts_cache[key], media_type="audio/wav")
+            data = cached_audio(key)
+            if data is not None:
+                return Response(data, media_type="audio/wav", headers=headers)
             raise HTTPException(409, "No longer needed")
         try:
-            if key in _tts_cache:  # the same words were just made while this request waited
-                return Response(_tts_cache[key], media_type="audio/wav")
-            samples, sr = k.create(text, voice=req.voice, speed=max(0.5, min(2.0, req.speed)), lang="en-us")
+            data = cached_audio(key)
+            if data is not None:  # the same words were just made while this request waited
+                return Response(data, media_type="audio/wav", headers=headers)
+            data = synthesize(text, language, req.voice, speed)
+            with _tts_lock:
+                _tts_cache[key] = data
+                if len(_tts_cache) > 300:
+                    _tts_cache.popitem(last=False)
         finally:
             end_turn()
     finally:
-        with _tts_busy_lock:
+        with _tts_lock:
             _tts_busy -= 1
-    data = to_wav(samples, sr)
-    _tts_cache[key] = data
-    while len(_tts_cache) > 300:
-        _tts_cache.popitem(last=False)
-    return Response(data, media_type="audio/wav")
+    return Response(data, media_type="audio/wav", headers=headers)
 
 
 # ---------------------------------------------------------------- PDF -> sentences (+ where each word sits on the page)
@@ -198,8 +256,7 @@ def words_to_text(ws, pno):
     return text, spans
 
 
-PARSER_VERSION = 2
-MONO_FONT = re.compile(r"mono|courier|typewriter|cmtt|consol|menlo|inconsolata|lmmono|nimbusmono|sourcecode|firacode", re.I)
+PARSER_VERSION = 5
 CAPTION = re.compile(r"^(figure|fig\.|table|tab\.|algorithm|listing|chart)\s*[A-Z]?\d+(\.\d+)?\s*[:.|]", re.I)
 ENDS_SENTENCE = re.compile(r"[.!?:;\"”')\]]$")
 
@@ -223,76 +280,120 @@ def block_kind(text, size, mono, body):
 
 def parse_pdf(data: bytes):
     pdf = pymupdf.open(stream=data, filetype="pdf")
+    outline = pdf.get_toc(simple=False)
     pages, sizes, size_hist = [], [], Counter()
     for pno, page in enumerate(pdf, 1):
         sizes.append([round(page.rect.width, 1), round(page.rect.height, 1)])
-        # font size and monospace share for every block (block numbers match the word list)
-        fonts = {}
-        for b in page.get_text("dict")["blocks"]:
+        # Use one TextPage for both views: separate extraction flags can number
+        # blocks differently around images and silently pair words with wrong fonts.
+        textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
+        # Keep source font information as well as geometry. Heading/body lines can
+        # share a PDF block, so split those before joining words into paragraphs.
+        sources = {}
+        for b in page.get_text("dict", textpage=textpage)["blocks"]:
             if b.get("type") != 0:
                 continue
-            chars = size_sum = mono = 0
+            sources[b["number"]] = b
             for line in b["lines"]:
+                if abs(line.get("dir", (1, 0))[0]) < .9:
+                    continue
                 for sp in line["spans"]:
                     c = len(sp["text"].strip())
-                    if not c:
-                        continue
-                    chars += c
-                    size_sum += sp["size"] * c
-                    if MONO_FONT.search(sp["font"]) or sp["flags"] & 8:
-                        mono += c
-                    size_hist[round(sp["size"] * 2) / 2] += c
-            fonts[b["number"]] = (size_sum / chars, mono / chars) if chars else (0, 0)
+                    if c and not sp["flags"] & 1:
+                        size_hist[round(sp["size"] * 2) / 2] += c
         groups, order = {}, []
-        for w in page.get_text("words"):
+        for w in page.get_text("words", textpage=textpage):
             if w[5] not in groups:
                 groups[w[5]] = []
                 order.append(w[5])
             groups[w[5]].append(w)
         blocks = []
+        heading_keys = {heading_key(entry[1]) for entry in outline if entry[2] == pno}
         for b in order:
-            ws = groups[b]
-            text, spans = words_to_text(ws, pno)
-            if text.strip():
-                blocks.append((min(w[1] for w in ws), max(w[3] for w in ws), text, spans, *fonts.get(b, (0, 0))))
+            # A bold caption label and its regular description remain one paragraph.
+            caption = bool(CAPTION.match(" ".join(w[4] for w in groups[b])))
+            for ws, stats, source_spans, horizontal in split_font_blocks(groups[b], sources.get(b, {}), preserve=caption, heading_keys=heading_keys):
+                text, spans = words_to_text(ws, pno)
+                if not text.strip():
+                    continue
+                text_words = [w for w in ws if w[4].replace("\u00ad", "")]
+                breaks = [spans[i][0] for i in range(1, len(spans)) if text_words[i][5:7] != text_words[i - 1][5:7]]
+                x0, x1 = min(w[0] for w in ws), max(w[2] for w in ws)
+                blocks.append({
+                    "page": pno, "text": text, "spans": spans,
+                    "breaks": breaks,
+                    "em": emphasis_runs(spans, source_spans), "stats": stats,
+                    "y0": min(w[1] for w in ws), "y1": max(w[3] for w in ws),
+                    "lines": len({w[6] for w in ws}), "horizontal": horizontal,
+                    "centered": abs((x0 + x1) / 2 - page.rect.width / 2) < page.rect.width * .06,
+                })
         pages.append((page.rect.height, blocks))
     body = size_hist.most_common(1)[0][0] if size_hist else 0
 
     # Running headers/footers: same text near the top/bottom edge on several pages
     edge_count = Counter()
     for h, blocks in pages:
-        for y0, y1, t, *_ in blocks:
-            if y1 < h * 0.08 or y0 > h * 0.92:
-                edge_count[norm(t)] += 1
+        for b in blocks:
+            if b["y1"] < h * 0.08 or b["y0"] > h * 0.92:
+                edge_count[norm(b["text"])] += 1
     need = min(3, max(2, len(pages) // 2))
+    for h, blocks in pages:
+        blocks[:] = [b for b in blocks if not (
+            (b["y1"] < h * .08 or b["y0"] > h * .92)
+            and (edge_count[norm(b["text"])] >= need or re.fullmatch(r"[\d\s\-–|]{1,8}", b["text"]))
+        )]
+        for b in blocks:
+            b["kind"] = block_kind(b["text"], b["stats"]["size"], b["stats"]["mono"], body)
+    assign_typography(pages, body, outline)
+    figure_regions = []
+    for pno, (_, blocks) in enumerate(pages, 1):
+        regions = extract_figures(pdf[pno - 1], pno, blocks)
+        figure_regions.extend(regions)
+        for block in blocks:
+            if FIGURE_CAPTION.match(block["text"]):
+                block["kind"] = "caption"
+                continue
+            if any(all(pymupdf.Rect(region["bbox"]).contains(pymupdf.Point((w[3] + w[5]) / 2, (w[4] + w[6]) / 2))
+                       for w in block["spans"]) for region in regions):
+                # Labels belong to the figure, not an unfinished body sentence.
+                block["kind"] = block["kind"] or "small"
+                block["format"].pop("h", None)
+                if block["format"].get("role") in ("heading", "title"):
+                    block["format"].pop("role", None)
+    pdf.close()
 
     # Build paragraphs. Captions, tables, code and small print that interrupt an unfinished sentence
     # are held back and placed after that sentence ends, so the sentence reads as one.
-    paras, held = [], []  # [page, text, spans, kind]
-    for pno, (h, blocks) in enumerate(pages, 1):
-        for y0, y1, t, spans, size, mono in blocks:
-            if (y1 < h * 0.08 or y0 > h * 0.92) and (edge_count[norm(t)] >= need or re.fullmatch(r"[\d\s\-–|]{1,8}", t)):
+    paras, held = [], []
+    for _, blocks in pages:
+        for b in blocks:
+            kind, fmt = b["kind"], b["format"]
+            previous = paras[-1] if paras else None
+            # A wrapped title is one heading, even if stored as several PDF blocks.
+            if not held and is_heading_continuation(previous, b):
+                join_blocks(previous, b)
                 continue
-            kind = block_kind(t, size, mono, body)
-            open_sentence = paras and paras[-1][3] is None and not ENDS_SENTENCE.search(paras[-1][1])
+            open_sentence = (previous and previous["kind"] is None and not previous["format"].get("h")
+                             and previous["format"].get("role") in (None, "abstract")
+                             and not ENDS_SENTENCE.search(previous["text"]))
             if kind:
-                (held if open_sentence else paras).append([pno, t, spans, kind])
+                (held if open_sentence else paras).append(b)
                 continue
-            if open_sentence and re.match(r"[a-z(]", t):
-                off = len(paras[-1][1]) + 1
-                paras[-1][1] += " " + t
-                paras[-1][2] += [[a + off, b + off, *rest] for a, b, *rest in spans]
-                if held and ENDS_SENTENCE.search(paras[-1][1]):
+            if (open_sentence and not fmt.get("h") and fmt.get("role") == previous["format"].get("role")
+                    and re.match(r"[a-z(]", b["text"])):
+                join_blocks(previous, b)
+                if held and ENDS_SENTENCE.search(previous["text"]):
                     paras += held
                     held = []
             else:
                 paras += held
                 held = []
-                paras.append([pno, t, spans, None])
+                paras.append(b)
     paras += held
 
     sents, words = [], []
-    for g, (pno, text, spans, kind) in enumerate(paras):
+    for g, para in enumerate(paras):
+        pno, text, spans, kind = para["page"], para["text"], para["spans"], para["kind"]
         pieces = []
         for ts in _seg.segment(text):
             a, b = ts.start, ts.end
@@ -305,18 +406,27 @@ def parse_pdf(data: bytes):
                 pieces[-1][1] = b
             else:
                 pieces.append([a, b])
-        if kind in ("code", "table") and pieces:   # don't chop code or tables into "sentences"
+        if (kind in ("code", "table") or para["format"].get("h")) and pieces:
+            # Numbering and punctuation inside a heading must not split it.
             pieces = [[pieces[0][0], pieces[-1][1]]]
         for a, b in pieces:
             i = len(sents)
             ws = [sp for sp in spans if sp[0] >= a and sp[1] <= b]
-            sent = {"t": text[a:b], "p": ws[0][2] if ws else pno, "g": g}
+            sent = {"t": text[a:b], "p": ws[0][2] if ws else pno, "g": g, **para["format"]}
+            em = [[max(sa, a) - a, min(sb, b) - a, flags] for sa, sb, flags in para["em"] if sa < b and sb > a]
+            if em:
+                sent["em"] = em
+            if para["format"].get("role") == "affiliation":
+                breaks = [offset - a for offset in para["breaks"] if a < offset < b]
+                if breaks:
+                    sent["breaks"] = breaks
             if kind:
                 sent["k"] = kind
             sents.append(sent)
             for sa, sb, wp, x0, y0, x1, y1 in ws:
                 words.append([i, sa - a, sb - a, wp, round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)])
-    return sents, {"pages": sizes, "words": words}
+    figures = anchor_figures(figure_regions, sents, words)
+    return sents, {"pages": sizes, "words": words, "figures": figures}
 
 
 def doc_path(doc_id):
@@ -353,20 +463,45 @@ def reparse(doc_id, doc):
         return doc
     old = doc["sents"]
     state = load_state(doc_id)
+    positions = {}
+
+    def moved_position(index):
+        if not old:
+            return 0
+        index = max(0, min(index, len(old) - 1))
+        if index not in positions:
+            where = locate(sents, old[index]["t"][:150], index)
+            positions[index] = where[0] if where else 0
+        return positions[index]
+
     if old:
-        op = max(0, min(state.get("pos", 0), len(old) - 1))
-        where = locate(sents, old[op]["t"][:150], op)
-        state["pos"] = where[0] if where else 0
+        state["pos"] = moved_position(state.get("pos", 0))
     kept = []
     for h in state.get("hls", []):
-        where = locate(sents, h.get("text", ""), h.get("s1", 0))
+        # The saved preview is capped at 300 characters. Reconstruct the full
+        # selection so a long highlight is not shortened during migration.
+        quote = ""
+        if 0 <= h.get("s1", -1) <= h.get("s2", -1) < len(old):
+            quote = " ".join(old[i]["t"][h.get("o1", 0) if i == h["s1"] else 0:h.get("o2") if i == h["s2"] else None]
+                             for i in range(h["s1"], h["s2"] + 1))
+        where = locate(sents, quote or h.get("text", ""), h.get("s1", 0))
         if where:
             h["s1"], h["o1"], h["s2"], h["o2"] = where
             kept.append(h)
     if len(kept) < len(state.get("hls", [])):
         print(f"[reparse] {len(state['hls']) - len(kept)} highlight(s) couldn't be matched to the new text", flush=True)
     state["hls"] = kept
-    doc.update(sents=sents, v=PARSER_VERSION)
+    # Conversation links and legacy notes also refer to sentence numbers.
+    for message in state.get("chat", []):
+        if isinstance(message.get("a"), int):
+            message["a"] = moved_position(message["a"])
+    if "marks" in state:
+        state["marks"] = list(dict.fromkeys(moved_position(i) for i in state["marks"]))
+    for note in state.get("notes", []):
+        if isinstance(note.get("i"), int):
+            note["i"] = moved_position(note["i"])
+    state["v"] = PARSER_VERSION
+    doc.update(sents=sents, figures=geo["figures"], v=PARSER_VERSION)
     p.write_text(json.dumps(doc, ensure_ascii=False), "utf-8")
     geo_p.write_text(json.dumps(geo, separators=(",", ":")), "utf-8")
     st.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
@@ -398,7 +533,7 @@ async def upload(file: UploadFile = File(...)):
         if not sents:
             raise HTTPException(400, "No text found. This looks like a scanned PDF; it needs OCR first.")
         title = re.sub(r"\.pdf$", "", file.filename or "Untitled", flags=re.I)
-        p.write_text(json.dumps({"id": doc_id, "title": title, "sents": sents, "v": PARSER_VERSION}, ensure_ascii=False), "utf-8")
+        p.write_text(json.dumps({"id": doc_id, "title": title, "sents": sents, "figures": geo["figures"], "v": PARSER_VERSION}, ensure_ascii=False), "utf-8")
         geo_p.write_text(json.dumps(geo, separators=(",", ":")), "utf-8")
         pdf_p.write_bytes(data)
     return {"id": doc_id}
@@ -488,6 +623,35 @@ def page_image(doc_id: str, n: int):
     return FileResponse(img, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
+@app.get("/api/figure/{doc_id}/{n}")
+def figure_image(doc_id: str, n: int):
+    doc = load_doc(doc_id)
+    figures = doc.get("figures", [])
+    if not 0 <= n < len(figures):
+        raise HTTPException(404, "No such figure")
+    pdf_path, _, cache = extra_paths(doc_id)
+    if not pdf_path.exists():
+        raise HTTPException(404, "Original PDF not stored")
+    cache.mkdir(exist_ok=True)
+    image_path = cache / f"figure-v{doc.get('v', 1)}-{n}.png"
+    if not image_path.exists():
+        wait_for_speech()
+        with _render_lock:
+            if not image_path.exists():
+                with pymupdf.open(pdf_path) as pdf:
+                    figure = figures[n]
+                    page = pdf[figure["page"] - 1]
+                    clip = pymupdf.Rect(figure["bbox"]) * page.rotation_matrix
+                    if clip.is_empty or not page.rect.intersects(clip):
+                        raise HTTPException(404, "Figure is outside the page")
+                    # Render the complete crop: vector paths, embedded images and
+                    # labels stay together, with enough pixels for a Retina reader.
+                    tmp = image_path.with_suffix(".tmp.png")
+                    page.get_pixmap(clip=clip, dpi=300, alpha=False, annots=False).save(tmp)
+                    os.replace(tmp, image_path)
+    return FileResponse(image_path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
 HL_COLORS = {1: (0.80, 0.72, 0.96), 2: (0.70, 0.89, 0.67), 3: (0.68, 0.80, 0.95), 4: (0.96, 0.70, 0.78)}
 
 
@@ -551,8 +715,40 @@ def get_doc(doc_id: str):
     return {"doc": load_doc(doc_id), "state": load_state(doc_id)}
 
 
+class RenameDocReq(BaseModel):
+    title: str
+
+
+@app.patch("/api/doc/{doc_id}")
+def rename_doc(doc_id: str, req: RenameDocReq):
+    path, _ = doc_path(doc_id)
+    if not path.exists():
+        raise HTTPException(404, "Document not found")
+    title = req.title.strip()
+    if not title or len(title) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in title):
+        raise HTTPException(400, "Enter a name of 1–200 characters without line breaks or control characters.")
+    # A name change must not reparse the PDF or touch reading state and assets.
+    doc = json.loads(path.read_text("utf-8"))
+    doc["title"] = title
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LIB,
+                                         prefix=f"{doc_id}-rename-", suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(doc, stream, ensure_ascii=False)
+        os.replace(temporary, path)
+    finally:
+        if temporary and temporary.exists():
+            temporary.unlink()
+    return {"id": doc_id, "title": title}
+
+
 @app.post("/api/state/{doc_id}")
 def save_state(doc_id: str, state: dict):
+    doc = load_doc(doc_id)
+    if state.get("v", 2) != doc.get("v", 1):
+        # An already-open older page may send its old sentence numbers on refresh.
+        raise HTTPException(409, "This paper's layout has been updated. Reopen it before saving your reading position.")
     _, s = doc_path(doc_id)
     state["chat"] = state.get("chat", [])[-200:]
     s.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
@@ -789,6 +985,7 @@ class ChatReq(BaseModel):
     message: str
     history: list = []
     focus: str = ""  # exact words the listener selected or highlighted, if they asked about a specific passage
+    language: str | None = None  # detected separately for every spoken question
 
 
 # What the gateway/model turned out not to accept, so we stop sending it
@@ -854,15 +1051,16 @@ def chat(req: ChatReq):
 
 How to talk:
 - Sound like a person on the phone: warm, natural, concise. Usually 2 to 4 sentences. Go longer only if they ask.
-- Plain spoken English. No markdown, no bullet points, no headings, no asterisks, no URLs. Spell out symbols when needed.
-- If they speak Chinese or mix languages, you may answer in English but keep it simple, and explain tricky terms plainly.
+- Answer in the language of the listener's current question, including your first words, tool updates and confirmations. Honor an explicit request to answer in another language. If they switch languages, switch with them. For a mixed-language question, use its main language and preserve quoted terms in their original language. The paper, previous turns and tool results may be in a different language.
+- Write Chinese answers, confirmations and notes in Simplified Chinese (简体中文), even when the listener, transcript or paper uses Traditional Chinese. Keep exact source strings when calling document tools.
+- Use natural spoken phrasing in that language. No markdown, bullet points, headings, asterisks or URLs. Spell out symbols when needed.
 
 Be strictly faithful to the document:
 - When you say what the text says, base it on the document. Quote exactly when they ask you to repeat or quote something, and mention the page when it helps.
 - Never invent what the document contains. If it isn't in the document, say so plainly, then clearly label anything else as general knowledge.
 - "The last sentence" or "that" usually means the sentence where reading stopped, or the one just before it.
-- You can look things up: web_search for general and specialist knowledge, search_papers for scholarly papers (authors, venues, citations, related work), and read_web_page to read a page. Use them when the listener asks for outside knowledge, or when you aren't sure of a fact the document doesn't cover. Before searching, say one short sentence such as "Let me look that up." Afterwards, make clear what comes from the paper and what comes from the web, and name the source briefly (for example "according to the APA website"). Don't read out URLs.
-- You can mark up the listener's copy when they ask: highlight (words or sentences) and add_note (a note in the margin next to a passage). Copy the quote exactly from the document; for "this sentence" use the sentence where reading stopped. Write notes in the language they used. Only say it's done after the tool result says ok; if it failed, say so. Afterwards confirm in a few words, for example "Done, I've noted that next to the sentence."
+- You can look things up: web_search for general and specialist knowledge, search_papers for scholarly papers (authors, venues, citations, related work), and read_web_page to read a page. Use them when the listener asks for outside knowledge, or when you aren't sure of a fact the document doesn't cover. Before searching, briefly say in the listener's language that you will check. Afterwards, distinguish the paper's findings from web information and name the source in your answer. Don't read out URLs.
+- You can mark up the listener's copy when they ask: highlight (words or sentences) and add_note (a note in the margin next to a passage). Copy the quote exactly from the document; for "this sentence" use the sentence where reading stopped. Write notes in the language they used. Only say it's done after the tool result says ok; if it failed, say so. Afterwards confirm in a few words in the language of the question.
 - Your earlier replies in this conversation may end with a bracketed list, "[What you actually did in this reply: ...]". That list is an accurate record of the highlights, notes and searches you really made, so trust it and never apologise for something it shows you did.
 - Don't continue reading the document yourself. When they say to move on, the app resumes reading automatically."""
 
@@ -917,6 +1115,10 @@ The listener selected this exact passage in the document and is asking about it:
 \"\"\"{focus}\"\"\"
 When they say "this", "that", "it" or "these words", they mean exactly this passage. Answer about these words, using the document around them for context."""
 
+    detected_language = language_tag(req.language)
+    reply_language = detected_language or text_language(req.message)
+    if detected_language:
+        part2 += f"\n\nThe spoken language of this question is {reply_language} (BCP 47). Use it unless the listener requested a different reply language."
     history = [m for m in req.history if m.get("role") in ("user", "assistant") and m.get("content")][-8:]
     system_cached = [{"type": "text", "text": part1, "cache_control": {"type": "ephemeral"}},
                      {"type": "text", "text": part2}]
@@ -929,6 +1131,8 @@ When they say "this", "that", "it" or "these words", they mean exactly this pass
             return
         import time as _time
         t_start, t_first, searches = _time.time(), None, 0
+        written = ReplyText(reply_language)
+        speech = ReplySpeech(reply_language)
         msgs = list(messages)
         tool_list = (WEB_TOOLS if WEB_SEARCH else []) + NOTE_TOOLS
         use_tools = True
@@ -947,8 +1151,10 @@ When they say "this", "that", "it" or "these words", they mean exactly this pass
                     if d.content:
                         if t_first is None:
                             t_first = _time.time()
-                        text += d.content
-                        yield "data: " + json.dumps({"t": d.content}) + "\n\n"
+                        visible = written.push(d.content)
+                        if visible:
+                            text += visible
+                            yield "data: " + json.dumps({"t": visible, "speech": speech.push(visible)}) + "\n\n"
                     for tc in (d.tool_calls or []):
                         c = calls.setdefault(tc.index if tc.index is not None else len(calls), {"id": "", "name": "", "args": ""})
                         if tc.id:
@@ -957,10 +1163,15 @@ When they say "this", "that", "it" or "these words", they mean exactly this pass
                             c["name"] = tc.function.name
                         if tc.function and tc.function.arguments:
                             c["args"] += tc.function.arguments
+                tail = written.push(final=True)
+                text += tail
+                if calls and text and not text.endswith((" ", "\n")):
+                    tail += " "
+                parts = speech.push(tail, final=True)
+                if tail or parts:
+                    yield "data: " + json.dumps({"t": tail, "speech": parts}) + "\n\n"
                 if not calls:
                     break
-                if text and not text.endswith((" ", "\n")):
-                    yield "data: " + json.dumps({"t": " "}) + "\n\n"
                 msgs.append({"role": "assistant", "content": text or None, "tool_calls": [
                     {"id": c["id"] or f"call_{i}", "type": "function", "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
                     for i, c in calls.items()]})
@@ -970,17 +1181,30 @@ When they say "this", "that", "it" or "these words", they mean exactly this pass
                     except json.JSONDecodeError:
                         args = {}
                     label = args.get("query") or args.get("url") or ""
+                    chinese = speech.language.split("-")[0] in ("zh", "yue")
                     if c["name"] in ("highlight", "add_note"):
+                        note = args.get("note")
+                        if isinstance(note, str):
+                            args["note"] = simplified_chinese(note, text_language(note, speech.language))
                         result, action = note_tool(c["name"], args, sents, pos)
                         if action:
                             yield "data: " + json.dumps({"action": action}) + "\n\n"
-                            label = ("📝 Note added: " + action["note"]) if action["note"] else ("🖍 Highlighted: “" + action["text"][:80] + "”")
+                            if action["note"]:
+                                label = ("📝 已添加笔记：" if chinese else "📝 Note added: ") + action["note"]
+                            else:
+                                label = ("🖍 已高亮：“" if chinese else "🖍 Highlighted: “") + action["text"][:80] + "”"
+                        elif chinese:
+                            label = "⚠️ 在原文中找不到这段文字。"
                         else:
                             label = "⚠️ Couldn't find those words to " + ("add the note" if c["name"] == "add_note" else "highlight")
                         yield "data: " + json.dumps({"status": label}) + "\n\n"
                         msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": json.dumps(result, ensure_ascii=False)})
                         continue
-                    yield "data: " + json.dumps({"status": {"web_search": "🔎 Searching the web: ", "search_papers": "🔎 Searching papers: "}.get(c["name"], "🔎 Reading: ") + label}) + "\n\n"
+                    if chinese:
+                        status = {"web_search": "🔎 正在搜索网页：", "search_papers": "🔎 正在搜索论文："}.get(c["name"], "🔎 正在阅读：")
+                    else:
+                        status = {"web_search": "🔎 Searching the web: ", "search_papers": "🔎 Searching papers: "}.get(c["name"], "🔎 Reading: ")
+                    yield "data: " + json.dumps({"status": status + label}) + "\n\n"
                     searches += 1
                     result = run_tool(c["name"], args)
                     msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": json.dumps(result, ensure_ascii=False)[:9000]})
@@ -989,9 +1213,13 @@ When they say "this", "that", "it" or "these words", they mean exactly this pass
             print(f"[timing] AI started answering after {first}, finished after {_time.time() - t_start:.1f}s"
                   f"{f', with {searches} lookup(s)' if searches else ''}", flush=True)
         except Exception as e:
+            tail = written.push(final=True)
+            parts = speech.push(tail, final=True)
+            if tail or parts:
+                yield "data: " + json.dumps({"t": tail, "speech": parts}) + "\n\n"
             yield "data: " + json.dumps({"error": f"The AI request failed: {e}"}) + "\n\n"
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Content-Language": reply_language})
 
 
 # ---------------------------------------------------------------- config + page

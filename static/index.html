@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>PaperTalkthrough</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
 <style>
 :root{
+  color-scheme:light;
   --paper:#E9EDE8; --page:#F8F9F6; --ink:#1E2830; --muted:#5A676E; --line:#D2D9D2;
   --now:#F5D67E; --now-ink:#1E2830; --mark:#DCD0F3; --accent:#2B6A65; --accent-ink:#FFFFFF;
   --panel:#F2F4F0; --you:#DDE7E5; --live:#C2413A;
@@ -18,9 +20,10 @@
 }
 @media (prefers-color-scheme: dark){
   :root{
-    --paper:#141A1E; --page:#1A2126; --ink:#E3E8E3; --muted:#9AA6AA; --line:#2C373D;
+    color-scheme:dark;
+    --paper:#191A1A; --page:#191A1A; --ink:#E3E8E3; --muted:#A1A6A5; --line:#343737;
     --now:#6E5C1C; --now-ink:#FFF5D6; --mark:#43395F; --accent:#72BCB3; --accent-ink:#0E1A19;
-    --panel:#182025; --you:#22322F;
+    --panel:#1D1E1E; --you:#22322F;
     --h1:#43395F; --h2:#2F4A31; --h3:#26405A; --h4:#5A2E3B;
   }
 }
@@ -39,10 +42,15 @@ header h1{font:600 1.05rem/1.3 var(--read);margin:0;flex:1;min-width:0;white-spa
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .main{flex:1;min-height:0;display:flex}
 #reader{flex:1;min-width:0;overflow:auto;padding:2rem 1.25rem 4rem;background:var(--page)}
+#reader.page-view{overflow-anchor:none;scrollbar-gutter:stable}
+#reader.page-view .doc{width:max-content;min-width:100%}
+#reader.page-view #pages{flex:0 0 auto}
+.page-zoom{display:flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--page);flex-shrink:0}
+.page-zoom button{border:0;background:none;padding:.35rem .6rem;border-radius:999px;line-height:1.5}
+.page-zoom button:hover:enabled{background:var(--panel)}
+.page-zoom button:disabled{opacity:.4;cursor:default}
+#zoomReset{min-width:4rem;font-variant-numeric:tabular-nums;font-size:.9rem}
 .text{max-width:38rem;margin:0 auto;font:400 1.2rem/1.8 var(--read)}
-.text p{margin:0 0 1.1em}
-.text p.aside{font:400 .8em/1.6 var(--ui);color:var(--muted);border-left:3px solid var(--line);padding-left:.7em}
-.text p.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.75em}
 .pg{font:700 .8rem/1 var(--ui);color:var(--muted);margin:2.2rem 0 1rem;display:flex;align-items:center;gap:.6rem}
 .pg::after{content:"";flex:1;border-top:1px solid var(--line)}
 .s{border-radius:3px;cursor:pointer;transition:background-color .25s}
@@ -64,7 +72,7 @@ mark.hl.flash{outline:2px solid var(--accent);outline-offset:1px}
 .pgwrap img{display:block;width:100%;height:100%;pointer-events:none}
 .ov{position:absolute;inset:0;pointer-events:none}
 .box{position:absolute;border-radius:2px}
-.box.now{background:rgba(245,196,60,.35);box-shadow:0 0 0 2px rgba(214,160,20,.75)}
+.box.now{background:rgba(245,196,60,.35)}
 .box.hlb{mix-blend-mode:multiply}
 .box.hlb.c1{background:#CDB8F5} .box.hlb.c2{background:#B3E2AB} .box.hlb.c3{background:#AECCF3} .box.hlb.c4{background:#F5B3C7}
 .box.hlb.noted{box-shadow:inset 0 -2px 0 var(--accent)}
@@ -162,17 +170,30 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .hidden{display:none!important}
 </style>
+<link rel="stylesheet" href="/static/reader.css">
+<link rel="stylesheet" href="/static/contents.css">
+<link rel="stylesheet" href="/static/library.css?v=save-as-1">
 </head>
 <body class="home">
 <div class="app">
   <header>
     <h1 id="title">PaperTalkthrough</h1>
+    <button class="btn toc-toggle" id="contentsToggle" type="button" aria-label="Table of contents" aria-expanded="false" aria-controls="contentsPanel" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></svg>Contents</button>
     <span id="where"></span>
+    <div class="page-zoom hidden" id="pageZoom" role="group" aria-label="PDF zoom" title="Pinch or Ctrl/⌘ + scroll to zoom">
+      <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
+      <button id="zoomReset" type="button" title="Fit to width">100%</button>
+      <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
+    </div>
     <button class="btn hidden" id="viewBtn">Page view</button>
     <button class="btn hidden" id="exportBtn">Export PDF</button>
     <button class="btn hidden" id="home">Library</button>
   </header>
   <div class="main">
+    <nav class="toc-panel" id="contentsPanel" aria-label="Table of contents" hidden>
+      <div class="toc-heading"><h2>Contents</h2><button class="toc-close" type="button" aria-label="Close table of contents">×</button></div>
+      <ol class="toc-list"></ol>
+    </nav>
     <div id="reader">
       <div class="empty" id="empty">
         <h2>Listen to a paper. Call in whenever you have a question.</h2>
@@ -183,9 +204,9 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
         </div>
         <div id="status"></div>
         <div id="warnings"></div>
-        <div class="recent hidden" id="recent"><h3>Your library</h3><div id="recentList"></div></div>
+        <div class="recent hidden" id="recent"><h3>My library</h3><div id="recentList"></div></div>
       </div>
-      <div class="doc"><div class="text" id="text"></div><div id="pages" class="hidden"></div><div id="margin" aria-label="Notes in the margin"></div></div>
+      <div class="doc"><div class="text reader-content" id="text"></div><div id="pages" class="hidden"></div><div id="margin" aria-label="Notes in the margin"></div></div>
     </div>
     <aside>
       <div class="tabs" role="tablist">
@@ -193,7 +214,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
         <button role="tab" aria-selected="false" data-tab="notes">Notes</button>
       </div>
       <div class="convhead"><span id="convTitle"></span><button id="clearChat">Clear conversation</button></div>
-      <div class="pane" id="callPane"><div id="msgs"></div><div id="live"></div></div>
+      <div class="pane" id="callPane"><div id="msgs"></div><div id="live" dir="auto"></div></div>
       <div class="pane" id="notesPane" hidden><div id="noteList"></div></div>
       <div class="compose" id="compose">
         <textarea id="input" rows="1" placeholder="Or type a question…"></textarea>
@@ -211,7 +232,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
       <div class="line">
         <label>Voice <select id="voice"></select></label>
         <label>Speed <select id="speed"><option>0.8</option><option>0.9</option><option selected>1</option><option>1.1</option><option>1.2</option><option>1.35</option><option>1.5</option></select></label>
-        <label>I speak <select id="lang"><option value="en-US">English</option><option value="zh-CN">中文</option></select></label>
+
       </div>
       <div class="skip" role="group" aria-label="Skip when reading aloud">
         <span class="lbl">Skip</span>
@@ -223,7 +244,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
       </div>
     </div>
     <div class="call">
-      <span id="callState" class="hidden"><span class="dot"></span><span id="callText"></span></span>
+      <span id="callState" class="hidden" role="status"><span class="dot"></span><span id="callText"></span></span>
       <span class="keys" id="keys">Space play/pause</span>
       <label class="barge" title="Talk over the AI to interrupt it. Works best with headphones."><input type="checkbox" id="barge" checked> Interrupt by talking</label>
       <button class="talk" id="talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg><span id="talkLabel">Call</span></button>
@@ -233,44 +254,62 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
 <div id="tools" role="toolbar"></div>
 <input type="file" id="file" accept="application/pdf,.pdf" hidden>
 
+<script src="/static/reader.js"></script>
+<script src="/static/page-zoom.js"></script>
+<script src="/static/contents.js"></script>
+<script src="/static/library.js?v=save-as-1"></script>
+<script src="/static/voice-input.js?v=auto-language-1"></script>
+<script src="/static/call-speech.js?v=selected-voice-1"></script>
 <script>
 // Phones get the simplified page (add ?desktop=1 to the address to stay on the full version)
 if (matchMedia('(max-width: 700px)').matches && !location.search.includes('desktop')) location.replace('/m');
 const $ = s => document.querySelector(s);
+const libraryActions = LibraryActions.create($('#recentList'));
 const pref = { get:(k,d)=>{ try{ return localStorage.getItem('ra.'+k) ?? d; }catch(e){ return d; } }, set:(k,v)=>{ try{ localStorage.setItem('ra.'+k, v); }catch(e){} } };
-const S = { id:null, title:'', sents:[], pos:0, hls:[], chat:[], mode:'idle', anchor:null, sel:null, geo:null, view:'text' };
+const S = { id:null, v:0, title:'', sents:[], figures:[], pos:0, lastStarted:null, hls:[], chat:[], mode:'idle', anchor:null, sel:null, geo:null, view:'text' };
 // geo = where every word sits on the original PDF pages: words[k] = [sentence, charStart, charEnd, page, x0, y0, x1, y1]
 let G = null;  // lookup tables built from S.geo
+let contents = null;
 // hls = highlights: {id, s1, o1, s2, o2, c (color 1-4), note, text}  (s = sentence index, o = character offset)
 // mode: idle | reading | listening | thinking | speaking
 let token = 0, aiAbort = null, saveTimer = null, lastUserScroll = 0, micDenied = false, config = {};
+const pageZoom = PDFPageZoom.create({
+  reader:$('#reader'), pages:$('#pages'), notes:$('#margin'), controls:$('#pageZoom'),
+  initialZoom:pref.get('pageZoom', '1'),
+  onChange:value => pref.set('pageZoom', value),
+  onInteract:() => { lastUserScroll = Date.now(); deselect(); drag = null; },
+  onLayout:() => { layoutNotes(); contents?.refresh(); },
+});
 const player = new Audio();
+let cancelPlayback = null;
 
 /* ---------------- server ---------------- */
-async function api(path, opts){ const r = await fetch(path, opts); if (!r.ok){ let m = r.statusText; try{ m = (await r.json()).detail || m; }catch(e){} throw new Error(m); } return r; }
+// A cached word map from an older import can point at the preceding sentence.
+async function api(path, opts){ const r = await fetch(path, {cache:'no-store', ...opts}); if (!r.ok){ let m = r.statusText; try{ m = (await r.json()).detail || m; }catch(e){} throw new Error(m); } return r; }
 function saveSoon(){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); }
 function saveNow(){
   if (!S.id) return Promise.resolve();
-  const body = JSON.stringify({pos:S.pos, hls:S.hls, chat:S.chat});
+  const body = JSON.stringify({v:S.v, pos:S.pos, hls:S.hls, chat:S.chat});
   return fetch('/api/state/' + S.id, {method:'POST', headers:{'Content-Type':'application/json'}, body, keepalive: body.length < 60000}).catch(()=>{});
 }
 
 async function init(){
   try{ config = await (await api('/api/config')).json(); }catch(e){ config = {}; }
-  const sel = $('#voice'), want = pref.get('voice', config.voice || 'af_heart');
-  sel.innerHTML = (config.voices || []).map(v => `<option ${v===want?'selected':''}>${v}</option>`).join('');
-  $('#speed').value = pref.get('speed', '1'); $('#lang').value = pref.get('lang', 'en-US'); $('#barge').checked = pref.get('barge', '1') === '1';
+  CallSpeech.configureVoice($('#voice'), config);
+  $('#speed').value = pref.get('speed', '1'); $('#barge').checked = pref.get('barge', '1') === '1';
   const w = [];
   if (!config.tts_ok) w.push('The voice model isn’t installed. In the project folder run <b>python download_models.py</b>, then restart the server.');
   if (!config.ai_ok) w.push('No API key found. Put your key in the <b>.env</b> file (see README), then restart the server. Reading still works without it.');
-  if (!SR) w.push('This browser can’t listen to your voice. Use Chrome or Edge for calls. You can still type questions.');
   $('#warnings').innerHTML = w.map(x => `<div class="warn">${x}</div>`).join('');
   showLibrary();
 }
 async function showLibrary(){
+  libraryActions.reset();
+  contents?.destroy(); contents = null;
   document.body.classList.add('home');
-  stopEverything(); S.id = null; S.geo = null; S.view = 'text';
-  S.sents = []; S.hls = []; S.chat = []; editingId = null;
+  pageZoom.setActive(false);
+  stopEverything(); S.id = null; S.geo = null; S.view = 'text'; S.lastStarted = null;
+  S.sents = []; S.figures = []; S.hls = []; S.chat = []; editingId = null;
   $('#msgs').innerHTML = ''; $('#noteList').innerHTML = ''; $('#live').textContent = ''; $('#convTitle').textContent = '';
   $('#pages').innerHTML = ''; $('#pages').classList.add('hidden'); $('#text').classList.remove('hidden'); $('#margin').innerHTML = '';
   $('#viewBtn').classList.add('hidden'); $('#exportBtn').classList.add('hidden');
@@ -291,7 +330,7 @@ async function showLibrary(){
         try{ await api('/api/doc/' + d.id, {method:'DELETE'}); }catch(e){ $('#status').textContent = 'Couldn’t remove it: ' + e.message; }
         showLibrary();
       };
-      row.append(b, del); $('#recentList').appendChild(row);
+      row.append(b, del); libraryActions.attach(row, d, b.firstChild, b); $('#recentList').appendChild(row);
     });
   }catch(e){}
 }
@@ -314,11 +353,12 @@ async function openDoc(id){
   (state.marks || []).forEach(i => { if (doc.sents[i]) hls.push({id:newId(), s1:i, o1:0, s2:i, o2:doc.sents[i].t.length, c:1, note:'', text:doc.sents[i].t.slice(0,300)}); });
   (state.notes || []).forEach(n => { if (!doc.sents[n.i]) return; const h = hls.find(x => x.s1 === n.i && x.s2 === n.i);
     if (h) h.note = n.text; else hls.push({id:newId(), s1:n.i, o1:0, s2:n.i, o2:doc.sents[n.i].t.length, c:1, note:n.text, text:doc.sents[n.i].t.slice(0,300)}); });
-  Object.assign(S, {id, title:doc.title, sents:doc.sents, pos:state.pos||0, hls, chat:state.chat||[], anchor:null, sel:null});
+  Object.assign(S, {id, v:doc.v || 1, title:doc.title, sents:doc.sents, figures:doc.figures || [], pos:state.pos||0, lastStarted:null, hls, chat:state.chat||[], anchor:null, sel:null});
   $('#empty').classList.add('hidden'); $('#home').classList.remove('hidden'); document.body.classList.remove('home');
   $('#title').textContent = S.title;
   $('#convTitle').textContent = 'Conversation about “' + S.title + '”';
   S.geo = null; G = null; S.view = 'text';
+  pageZoom.setActive(false);
   $('#pages').innerHTML = ''; $('#pages').classList.add('hidden'); $('#text').classList.remove('hidden');
   render();
   $('#viewBtn').classList.remove('hidden'); $('#exportBtn').classList.remove('hidden'); $('#viewBtn').textContent = 'Page view';
@@ -335,13 +375,20 @@ async function openDoc(id){
 
 /* ---------------- rendering ---------------- */
 function render(){
-  const box = $('#text'); box.innerHTML = '';
-  let page = null, group = null, p = null;
-  S.sents.forEach((s, i) => {
-    if (s.p !== page){ page = s.p; const d = document.createElement('div'); d.className = 'pg'; d.textContent = 'Page ' + page; box.appendChild(d); group = null; }
-    if (s.g !== group){ group = s.g; p = document.createElement('p'); if (s.k) p.className = 'aside ' + s.k; box.appendChild(p); }
-    const sp = document.createElement('span'); sp.className = 's'; sp.dataset.i = i; sp.textContent = s.t;
-    p.appendChild(sp); p.appendChild(document.createTextNode(' '));
+  contents?.destroy();
+  const box = $('#text');
+  ReaderTypography.renderDocument(box, S.sents, S.figures, S.id, {onLayout:() => { contents?.refresh(); layoutNotes(); }});
+  contents = ReaderContents.create({
+    root:$('#reader'), content:box, panel:$('#contentsPanel'), toggle:$('#contentsToggle'), observe:[$('#pages')],
+    getPosition:entry => {
+      if (S.view !== 'page') return;
+      const word = S.geo?.words[wordsOfSent(entry.sentence)[0]];
+      const page = word && document.querySelector(`.pgwrap[data-pg="${word[3]}"]`);
+      if (!page) return;
+      const rect = page.getBoundingClientRect();
+      return rect.top - $('#reader').getBoundingClientRect().top + $('#reader').scrollTop + word[5] / S.geo.pages[word[3] - 1][1] * rect.height;
+    },
+    onNavigate:() => { lastUserScroll = Date.now(); deselect(); },
   });
   renderChat(); paintAll(); highlight(S.pos, true);
   requestAnimationFrame(layoutNotes);
@@ -349,7 +396,7 @@ function render(){
 const el = i => document.querySelector(`.s[data-i="${i}"]`);
 function highlight(i, force){
   document.querySelector('.s.now')?.classList.remove('now');
-  el(i)?.classList.add('now');
+  ReaderTypography.reveal(el(i)); el(i)?.classList.add('now');
   const e = S.view === 'page' ? drawNow(i) : el(i); if (!e) return;
   const last = S.sents[S.sents.length-1].p;
   $('#where').textContent = `Page ${S.sents[i].p} of ${last}, ${Math.round(i / S.sents.length * 100)}% read`;
@@ -367,55 +414,81 @@ function speakable(t){
   if (skipSet.has('cites')) t = t.replace(/\s*\[[\d,\s–\-]+\]/g, '').replace(/\s*\((?:[A-Z][^()]*?(?:et al\.)?,?\s*\d{4}[a-z]?;?\s*)+\)/g, '');
   return t.replace(/[*#_`]+/g, '').trim();
 }
-function tts(text, prio = 1){
+function tts(text, prio = 1, language = 'en'){
   // prio 0 = needed right now, 1 = preparing upcoming sentences.
   // Each request carries the current `token`; after a jump the server drops older ones.
-  const voice = $('#voice').value, speed = +$('#speed').value, key = voice + '|' + speed + '|' + text;
+  const voice = $('#voice').value, speed = +$('#speed').value, key = language + '|' + voice + '|' + speed + '|' + text;
   const have = ttsCache.get(key);
   if (have && (have.done || have.gen === token)) return have.p;
   const entry = {gen: token, done: false};
-  const ctl = new AbortController(), limit = setTimeout(() => ctl.abort(), 12000);   // a request stuck on a weak connection gives up after 12 s
+  const ctl = new AbortController(), limit = setTimeout(() => ctl.abort(), language === 'en' ? 60000 : 180000);
   entry.p = api('/api/tts', {method:'POST', headers:{'Content-Type':'application/json'}, signal: ctl.signal,
-      body: JSON.stringify({text, voice, speed, session: SESSION, gen: token, prio})}).finally(() => clearTimeout(limit))
+      body: JSON.stringify({text, voice, speed, language, session: SESSION, gen: token, prio})}).finally(() => clearTimeout(limit))
     .then(r => r.blob()).then(b => { entry.done = true; return URL.createObjectURL(b); });
   entry.p.catch(() => { if (ttsCache.get(key) === entry) ttsCache.delete(key); });
   ttsCache.set(key, entry);
   if (ttsCache.size > 60){ const [k, v] = ttsCache.entries().next().value; ttsCache.delete(k); v.p.then(URL.revokeObjectURL).catch(()=>{}); }
   return entry.p;
 }
-function playUrl(url, my){
+function playUrl(url, my, onPlaying){
   return new Promise(res => {
     if (my !== token) return res(false);
-    player.onended = () => res(true); player.onerror = () => res(true);
-    player.src = url; player.play().catch(() => res(true));
+    cancelPlayback?.();
+    let settled = false;
+    const finish = ok => {
+      if (settled) return;
+      settled = true;
+      player.removeEventListener('playing', playing);
+      player.removeEventListener('ended', ended);
+      player.removeEventListener('error', failed);
+      if (cancelPlayback === cancel) cancelPlayback = null;
+      res(ok);
+    };
+    const cancel = () => finish(false);
+    const playing = () => {
+      if (my === token && player.currentSrc === url && !player.paused) onPlaying?.();
+    };
+    const ended = () => {
+      if (my !== token) finish(false);
+      else if (player.currentSrc === url && player.ended) finish(true);
+    };
+    const failed = () => finish(false);
+    cancelPlayback = cancel;
+    player.addEventListener('playing', playing);
+    player.addEventListener('ended', ended);
+    player.addEventListener('error', failed);
+    player.src = url;
+    player.play().catch(failed);
   });
 }
-function stopAudio(){ token++; player.pause(); player.onended = null; }
+function stopAudio(){ token++; CallSpeech.cancel(); player.pause(); cancelPlayback?.(); }
 
 /* ---------------- reading ---------------- */
-// Long sentences are spoken in short pieces so the first sound comes quickly
+// Keep sentences whole so Kokoro can carry their phrasing and intonation.
+// Only split unusually long text to stay below the server's 2,000-character cap.
 function pieces(t){
-  if (t.length <= 90) return [t];
-  const out = []; let cur = '';
-  for (const part of t.split(/(?<=[,;:)])\s+/)){
-    if (cur && (cur + ' ' + part).length > 90){ out.push(cur); cur = part; } else cur = cur ? cur + ' ' + part : part;
+  const max = 1600, out = [];
+  let rest = t.trim();
+  while (rest.length > max){
+    const head = rest.slice(0, max);
+    const last = re => [...head.matchAll(re)].filter(m => m.index >= max / 2).pop();
+    const boundary = last(/[.!?;:][\u201d\u2019"')\]]*(?=\s)/g) || last(/[,\u2014][\u201d\u2019"')\]]*(?=\s)/g);
+    let cut = boundary ? boundary.index + boundary[0].length : head.search(/\s+\S*$/);
+    if (cut <= 0) cut = max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trimStart();
   }
-  if (cur) out.push(cur);
-  return out.flatMap(x => {           // a piece with no commas can still be long: cut it at a space
-    if (x.length <= 130) return [x];
-    const w = x.split(' '), res = []; let c = '';
-    for (const word of w){ if (c && (c + ' ' + word).length > 90){ res.push(c); c = word; } else c = c ? c + ' ' + word : word; }
-    if (c) res.push(c); return res;
-  });
+  if (rest) out.push(rest);
+  return out;
 }
 async function startReading(){
   if (!S.sents.length) return;
+  if (S.mode !== 'reading') S.lastStarted = null;
   stopRec(); aiAbort?.abort(); stopAudio();
   const my = token; setMode('reading');
   while (my === token && S.pos < S.sents.length){
     const i = S.pos;
     if (!readable(i)){ S.pos++; continue; }
-    highlight(i);
     const text = speakable(S.sents[i].t);
     if (!text){ S.pos++; continue; }
     const parts = pieces(text);
@@ -427,121 +500,56 @@ async function startReading(){
       try{ url = await (p === 0 ? first : tts(parts[p], 0)).catch(e => { if (my !== token) throw e; return tts(parts[p], 0); }); }
       catch(e){ if (my === token){ setMode('idle'); sys('The voice couldn’t be generated: ' + e.message); } return; }
       if (my !== token) return;
-      await playUrl(url, my);
+      // Bind the overlay to this clip's sentence when sound starts, rather
+      // than to a position that may already be preparing the next clip.
+      const ok = await playUrl(url, my, () => { S.lastStarted = i; highlight(i); });
       if (my !== token) return;
+      if (!ok){ setMode('idle'); sys('Sound was interrupted. Press Play to continue from this sentence.'); saveSoon(); return; }
     }
     S.pos = i + 1; saveSoon();
   }
   if (my === token){ setMode('idle'); if (S.pos >= S.sents.length){ S.pos = S.sents.length - 1; sys('That’s the end of the document.'); } }
 }
-function pauseReading(){ stopAudio(); setMode('idle'); saveNow(); }
+const readingPosition = () => S.mode === 'reading' ? (S.lastStarted ?? S.pos) : S.pos;
+function pauseReading(){ S.pos = readingPosition(); stopAudio(); setMode('idle'); saveNow(); }
 
-/* ---------------- listening (browser speech recognition) ---------------- */
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-// One recognizer stays on for the whole call, so you can talk over the AI.
-// Phones (Safari) end the recognizer after every pause and start a new one; what you said
-// before that is kept in sessionCarry, and the pause timer only counts while the mic is really listening.
-let rec = null, silenceTimer = null, segStart = 0, resultsLen = 0, heard = '', aiSaying = '', carry = '';
-let sessionCarry = '', lastHeardAt = 0, recLiveSince = 0, lastSent = '', lastSentAt = 0, micSeen = 0;
+/* ---------- multilingual microphone input ---------- */
+let aiSaying = '', carry = '', lastSent = '', lastSentAt = 0, callLanguage = '';
 const inCall = () => ['listening','thinking','speaking'].includes(S.mode);
 const bargeOn = () => !$('#barge') || $('#barge').checked;
 const micPaused = () => false;
-const norm = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function voiceStatus(text){ if (S.mode === 'listening') $('#callText').textContent = text; }
+function voiceFailure(message){
+  aiAbort?.abort(); stopAudio(); stopRec(); micDenied = true; setMode('idle');
+  $('#live').textContent = message; sys(message);
+}
+const localVoice = LocalVoiceInput.create({
+  paused:micPaused, onStatus:voiceStatus, onError:voiceFailure,
+  referenceText:() => aiSaying,
+  onText:(text, {language, reference} = {}) => {
+    if (!inCall()) return;
+    if (reference && !CallSpeech.isUserSpeech(text, reference)) return;
+    if (S.mode !== 'listening'){
+      if (!bargeOn() || isRepeat(text) || !CallSpeech.isUserSpeech(text, aiSaying)) return;
+      bargeIn(language);
+    }
+    $('#live').textContent = text; lastSent = text; lastSentAt = Date.now(); userSaid(text, language);
+  },
+});
 function listen(){
-  setMode('listening'); $('#live').textContent = ''; heard = ''; sessionCarry = '';
-  segStart = resultsLen;            // ignore anything heard before this moment
-  ensureRec();
+  setMode('listening'); $('#live').textContent = '';
+  if (!micDenied) localVoice.start();
 }
-function ensureRec(){
-  if (!SR || micDenied){ $('#input').focus(); return; }
-  if (rec) return;
-  rec = new SR(); rec.lang = $('#lang').value; rec.continuous = true; rec.interimResults = true;
-  segStart = 0; resultsLen = 0;
-  rec.onresult = e => {
-    resultsLen = e.results.length; micSeen = Date.now();
-    const parts = [];
-    for (let k = segStart; k < e.results.length; k++){
-      const t = e.results[k][0].transcript.trim(); if (!t) continue;
-      // a new session on the phone often starts by repeating the last words it already gave us
-      if (!parts.length && sessionCarry && norm(sessionCarry).endsWith(norm(t))) continue;
-      parts.push(t);
-    }
-    let text = parts.join(' ').replace(/\s+/g, ' ').trim();
-    const final = e.results[e.results.length - 1].isFinal;
-    if (S.mode === 'listening'){
-      if (!text) return;
-      heard = (sessionCarry ? sessionCarry + ' ' : '') + text; lastHeardAt = Date.now();
-      $('#live').textContent = heard; armSilence(final);
-    } else if (S.mode === 'speaking' || S.mode === 'thinking'){
-      if (text && bargeOn() && !isRepeat(text) && isUserSpeech(text)){
-        bargeIn(); heard = text; sessionCarry = ''; lastHeardAt = Date.now(); $('#live').textContent = text; armSilence(final);
-      } else {
-        // the AI's own voice, or your last sentence coming back again: skip finished results
-        let k = e.results.length; while (k > segStart && !e.results[k-1].isFinal) k--; segStart = Math.max(segStart, k);
-      }
-    }
-  };
-  rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'){ micDenied = true; sys('Microphone access was blocked. Allow the microphone in the browser’s address bar, then reload. You can type meanwhile.'); }
-  };
-  rec.onend = () => {
-    rec = null;
-    if (S.mode === 'listening' && heard) sessionCarry = heard;   // keep what you've said so far
-    if (inCall() && !micDenied && !micPaused()) setTimeout(() => { if (inCall() && !micPaused()) ensureRec(); }, S.mode === 'listening' ? 60 : 250);
-  };
-  rec.onstart = () => { micSeen = Date.now(); recLiveSince = Date.now(); };
-  rec.onaudiostart = rec.onsoundstart = () => { micSeen = Date.now(); };
-  try{ rec.start(); micSeen = Date.now(); recLiveSince = Date.now(); }
-  catch(e){ rec = null; setTimeout(() => { if (inCall()) ensureRec(); }, 1000); }
-}
-// Watchdog: the recognizer sometimes stops quietly. During a call, keep it alive.
-setInterval(() => {
-  if (!inCall() || micDenied || !SR || micPaused()) return;
-  if (!rec){ ensureRec(); return; }
-  if (S.mode === 'listening' && vad && Date.now() - vad.lastVoice < 600 && Date.now() - micSeen > 4000){
-    // you're talking but the recognizer has gone quiet: restart it and keep what it already heard
-    if (heard) sessionCarry = heard;
-    const r = rec; rec = null; r.onend = null; try{ r.abort(); }catch(e){} ensureRec(); return;
-  }
-  if (S.mode === 'listening' && !heard && Date.now() - micSeen > 25000){   // nothing at all for a while: start fresh
-    const r = rec; rec = null; r.onend = null; try{ r.abort(); }catch(e){} ensureRec();
-  }
-}, 3000);
-// How long to wait after you stop talking: 2 seconds, plus 1 if you trail off on "um", "and", "嗯", "那个"...
-// Words people trail off on while still thinking: wait a little longer after these
-const TRAILING = /(\b(um+|uh+|er+|erm|hmm+|and|but|so|or|like|because|the|a|an|to|of|with|for|in|on|at|from|about|than|as|if|when|then|also|is|it's|that's|that|which|what|why|how|this|these|my|your|their|you know|i mean|i think|i guess|kind of|sort of|maybe|actually|basically)|嗯|呃|啊|那个|这个|就是|就是说|然后|因为|所以|但是|还有|我觉得|比如|如果|或者|的)\s*$/i;
-// 2 seconds; +1 after a trailing word; +0.8 when you've been talking for a while (thinking aloud)
-const waitMs = () => 2000 + (TRAILING.test(heard) ? 1000 : 0) + (words(heard).length > 25 ? 800 : 0);
-function armSilence(){
-  clearTimeout(silenceTimer);
-  const check = () => {
-    if (S.mode !== 'listening' || !heard) return;
-    const now = Date.now();
-    const quietFor = now - Math.max(lastHeardAt, recLiveSince, vad ? vad.lastVoice : 0);   // still talking = not quiet
-    const micLive = rec && now - recLiveSince > 700;   // not while the mic is reconnecting
-    const tooLong = now - Math.max(lastHeardAt, recLiveSince) > 12000;   // a noisy room shouldn't keep it waiting forever
-    if ((quietFor >= waitMs() || tooLong) && micLive){
-      const t = heard; heard = ''; sessionCarry = ''; segStart = resultsLen; $('#live').textContent = '';
-      lastSent = t; lastSentAt = Date.now(); userSaid(t);
-    } else silenceTimer = setTimeout(check, 200);
-  };
-  silenceTimer = setTimeout(check, waitMs());
-}
-const words = t => (t.toLowerCase().match(/[a-z0-9']+|[\u4e00-\u9fff]/g) || []);
-function isRepeat(text){ const n = norm(text); return !!n && Date.now() - lastSentAt < 10000 && norm(lastSent).includes(n); }
-function isUserSpeech(text){
-  const w = words(text); if (!w.length) return false;
-  if (/^(wait|stop|hold on|hang on|sorry|excuse me|actually|等一下|等等|停|打断一下|不对)/i.test(text)) return true;
-  if (w.length < (/[\u4e00-\u9fff]/.test(text) ? 3 : 2)) return false;
-  if (!aiSaying) return true;
-  const ai = new Set(words(aiSaying)); return w.filter(x => ai.has(x)).length / w.length < 0.5;
+function isRepeat(text){
+  const words = CallSpeech.words(text).join(' ');
+  return !!words && Date.now() - lastSentAt < 10000 && CallSpeech.words(lastSent).join(' ').includes(words);
 }
 // If you keep talking before the AI has answered, your words join the question you just asked.
 const msgEl = new WeakMap();
-function bargeIn(){
+function bargeIn(language){
   // Talking again within 6 s of being sent (or before the AI answers) means you weren't finished:
   // take the question back, along with any answer that had started, and let your next words complete it.
-  if (S.lastQuestion && (S.mode === 'thinking' || Date.now() - lastSentAt < 6000)){
+  if (S.lastQuestion && (!language || language === callLanguage) && (S.mode === 'thinking' || Date.now() - lastSentAt < 6000)){
     carry = S.lastQuestion;
     for (let k = S.chat.length - 1; k >= 0; k--){
       const m = S.chat[k];
@@ -552,29 +560,7 @@ function bargeIn(){
   }
   aiAbort?.abort(); stopAudio(); setMode('listening');
 }
-// Voice activity: watch the microphone level directly, so we know you're still talking
-// even when the recognizer goes quiet for a while.
-let vad = null;
-async function startVAD(){
-  if (vad || !navigator.mediaDevices?.getUserMedia) return;
-  try{
-    const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
-    if (!inCall()){ stream.getTracks().forEach(t => t.stop()); return; }
-    const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser();
-    an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an);
-    const data = new Float32Array(an.fftSize);
-    vad = {ctx, stream, lastVoice: 0, noise: 0.005};
-    vad.iv = setInterval(() => {
-      an.getFloatTimeDomainData(data);
-      let sum = 0; for (const v of data) sum += v * v;
-      const rms = Math.sqrt(sum / data.length);
-      if (rms < vad.noise * 2) vad.noise = vad.noise * 0.97 + rms * 0.03;     // follow the room's background level
-      if (rms > Math.max(0.012, vad.noise * 3)) vad.lastVoice = Date.now();
-    }, 50);
-  }catch(e){ vad = null; }
-}
-function stopVAD(){ if (!vad) return; clearInterval(vad.iv); vad.stream.getTracks().forEach(t => t.stop()); vad.ctx.close().catch(() => {}); vad = null; }
-function stopRec(){ clearTimeout(silenceTimer); heard = ''; sessionCarry = ''; $('#live').textContent = ''; if (rec){ const r = rec; rec = null; r.onend = null; try{ r.abort(); }catch(e){} } }
+function stopRec(){ localVoice.stop(); $('#live').textContent = ''; }
 
 /* ---------------- the call ---------------- */
 function beep(f=660){
@@ -589,21 +575,20 @@ function tick(){
 }
 function startCall(anchor, focus){
   if (!S.sents.length) return;
+  micDenied = false; callLanguage = ''; carry = ''; lastSent = ''; S.lastQuestion = ''; localVoice.unlock();
   stopAudio(); saveNow();
   S.anchor = anchor ?? S.pos;
   S.focus = focus || null;   // {text}: the exact words you're asking about
-  startVAD();
-  Object.values(LINES).forEach(l => tts(l, 1).catch(() => {}));  // ready before you hang up
+
   openTab('call');
   if (S.focus) addMsg('focus', S.focus.text, S.anchor);
   else sys('Call started at: “' + excerpt(S.anchor, 60) + '”');
   beep(); listen();
 }
-const LINES = {resume: "I'll continue reading.", repeat: 'Sure, here it is again.', back: 'Going back one sentence.'};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function endCall(resume = true, line = LINES.resume){
+function endCall(resume = true, line = CallSpeech.confirmation('resume', callLanguage)){
   stopRec(); aiAbort?.abort(); stopAudio(); beep(440);
-  sys('Call ended'); S.anchor = null; S.focus = null; stopVAD();
+  sys('Call ended'); S.anchor = null; S.focus = null;
   resume ? resumeAfterCall(line) : setMode('idle');
 }
 // After hanging up: short pause, say so, another pause, then keep reading.
@@ -613,7 +598,13 @@ async function resumeAfterCall(line){
   const next = S.sents[S.pos] && speakable(S.sents[S.pos].t);
   if (next) tts(pieces(next)[0], 1).catch(() => {});   // get the sentence ready while we talk
   await sleep(700); if (my !== token) return;
-  try{ const url = await tts(line, 0); if (my !== token) return; await playUrl(url, my); }catch(e){}
+  if (line){
+    try{
+      const url = await tts(line, 0, callLanguage || 'en');
+      if (my !== token) return;
+      await playUrl(url, my);
+    }catch(e){}
+  }
   if (my !== token) return;
   await sleep(900); if (my !== token) return;
   startReading();
@@ -626,51 +617,42 @@ function localIntent(t){
   if (/^(go back|back up|go back one|previous sentence|go back one sentence)$/.test(s) || /^(上一句|往回读|退回去)$/.test(s.replace(/\s/g,''))) return 'back';
   return null;
 }
-function userSaid(text){
+function userSaid(text, language){
   $('#input').value = '';
   if (carry){ if (localIntent(text)) carry = ''; else { text = carry + ' ' + text; carry = ''; } }
   const intent = localIntent(text);
+  callLanguage = language || (intent ? (/\p{Script=Han}/u.test(text) ? 'zh' : 'en') : '');
   addMsg('user', text, S.focus ? null : (S.anchor ?? S.pos));
-  if (intent === 'resume') return endCall(true, LINES.resume);
-  if (intent === 'repeat'){ S.pos = S.anchor ?? S.pos; return endCall(true, LINES.repeat); }
-  if (intent === 'back'){ S.pos = Math.max(0, (S.anchor ?? S.pos) - 1); return endCall(true, LINES.back); }
-  askAI(text);
+  if (intent === 'resume') return endCall(true, CallSpeech.confirmation('resume', callLanguage));
+  if (intent === 'repeat'){ S.pos = S.anchor ?? S.pos; return endCall(true, CallSpeech.confirmation('repeat', callLanguage)); }
+  if (intent === 'back'){ S.pos = Math.max(0, (S.anchor ?? S.pos) - 1); return endCall(true, CallSpeech.confirmation('back', callLanguage)); }
+  askAI(text, language);
 }
-async function askAI(text){
-  stopAudio(); clearTimeout(silenceTimer);
+async function askAI(text, language){
+  aiAbort?.abort(); stopAudio();
   S.lastQuestion = text; aiSaying = '';
   const my = token; setMode('thinking');
   const history = S.chat.filter(m => m.role === 'user' || m.role === 'assistant').slice(-13, -1).map(m => ({role:m.role, content: m.role === 'assistant' && m.acts?.length ? m.text + '\n[What you actually did in this reply: ' + m.acts.join('; ') + ']' : m.text}));
   const entry = {role:'assistant', text:'', a:null}; S.chat.push(entry);
   const bubble = renderMsg(entry).querySelector('.body');
   aiAbort = new AbortController();
-  const queue = []; let full = '', spokenUpTo = 0, done = false, playing = false;
-  const pump = async () => {
-    if (playing) return; playing = true;
-    while (queue.length && my === token){
-      let url; try{ url = await queue.shift(); }catch(e){ continue; }
-      if (my !== token) break;
-      setMode('speaking'); await playUrl(url, my);
-    }
-    playing = false;
-    if (my === token && done && !queue.length){ aiSaying = ''; listen(); }
-  };
-  const take = final => {
-    const rest = full.slice(spokenUpTo);
-    // speak everything up to the last finished sentence (end mark followed by a space)
-    const m = rest.match(/^[\s\S]*[.!?]["')\]]*\s/)
-      || rest.match(spokenUpTo === 0 ? /^[\s\S]{25,}?[,;:—]\s/ : /^[\s\S]{70,}?[,;:—]\s/);   // first words go out early
-    const cut = final ? rest.length : (m ? m[0].length : 0);
-    let chunk = rest.slice(0, cut); spokenUpTo += cut;
-    chunk = speakable(chunk);
-    if (chunk){ queue.push(tts(chunk, 0)); pump(); }
-  };
+  let full = '', replyLanguage = language || 'auto';
+  const audio = CallSpeech.replyAudio({
+    chunks:phrase => pieces(speakable(phrase)), tts, play:url => playUrl(url, my), speed:() => +$('#speed').value,
+    selectedVoice:() => $('#voice').value, current:() => my === token,
+    onSpeaking:() => setMode('speaking'),
+    onError:message => { const status = document.createElement('div'); status.className = 'status'; status.setAttribute('role','status'); status.textContent = message; bubble.after(status); },
+    onEnd:() => { aiSaying = ''; listen(); },
+  });
   try{
     const r = await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, signal:aiAbort.signal,
-      body: JSON.stringify({doc_id:S.id, pos:S.anchor ?? S.pos, message:text, history, focus: S.focus?.text || ''})});
+      body: JSON.stringify({doc_id:S.id, pos:S.anchor ?? S.pos, message:text, language, history, focus: S.focus?.text || ''})});
+    if (my !== token) return;
+    replyLanguage = r.headers.get('Content-Language') || replyLanguage;
+    callLanguage = replyLanguage;
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     while (true){
-      const {value, done:end} = await reader.read(); if (end) break;
+      const {value, done:end} = await reader.read(); if (my !== token) return; if (end) break;
       buf += dec.decode(value, {stream:true});
       let idx;
       while ((idx = buf.indexOf('\n\n')) >= 0){
@@ -680,17 +662,16 @@ async function askAI(text){
         if (d.error){ full += (full ? '\n' : '') + d.error; bubble.textContent = full; entry.text = full; continue; }
         if (d.action){ aiMark(d.action); continue; }
         if (d.status){ (entry.acts ||= []).push(d.status); const st = document.createElement('div'); st.className = 'status'; st.textContent = d.status; bubble.parentElement.insertBefore(st, bubble); continue; }
-        full += d.t; aiSaying = full; bubble.textContent = full; entry.text = full; scrollChat(); take(false);
+        full += d.t; aiSaying = full; bubble.textContent = full; entry.text = full; scrollChat(); audio.push(d.t, replyLanguage, d.speech);
       }
     }
-    take(true);
   }catch(e){
-    if (e.name === 'AbortError'){ if (!full){ S.chat.splice(S.chat.indexOf(entry), 1); bubble.parentElement.remove(); } return; }
+    if (e.name === 'AbortError'){ if (!full && S.chat.includes(entry)){ S.chat.splice(S.chat.indexOf(entry), 1); bubble.parentElement.remove(); } return; }
     full = full || 'I couldn’t reach the AI. Check that the server is running and your key is set.';
     bubble.textContent = full; entry.text = full;
   }
-  done = true; saveSoon();
-  if (my === token) pump();
+  saveSoon();
+  if (my === token) audio.finish();
 }
 
 /* ---------------- chat panel ---------------- */
@@ -706,7 +687,7 @@ function renderMsg(m){
     if (m.a != null && S.sents[m.a]) d.onclick = () => select(m.a, true);
   }
   (m.acts || []).forEach(a => { const st = document.createElement('div'); st.className = 'status'; st.textContent = a; d.appendChild(st); });
-  const body = document.createElement('div'); body.className = 'body';
+  const body = document.createElement('div'); body.className = 'body'; body.dir = 'auto';
   body.textContent = m.role === 'focus' ? '“' + (m.text.length > 400 ? m.text.slice(0, 400) + '…' : m.text) + '”' : m.text;
   d.appendChild(body);
   $('#msgs').querySelector('.hint')?.remove(); $('#msgs').appendChild(d); msgEl.set(m, d); scrollChat(); return d;
@@ -730,7 +711,7 @@ function setMode(m){
   $('#callText').textContent = {listening:'Listening', thinking:'Thinking', speaking:'Speaking (Space to interrupt)'}[m] || '';
   $('#keys').classList.toggle('hidden', inCall);
 }
-function stopEverything(){ stopVAD(); stopRec(); aiAbort?.abort(); stopAudio(); setMode('idle'); }
+function stopEverything(){ stopRec(); aiAbort?.abort(); stopAudio(); setMode('idle'); }
 
 /* ---------------- page view (the original PDF pages) ---------------- */
 function setView(v){
@@ -739,8 +720,10 @@ function setView(v){
   $('#text').classList.toggle('hidden', v === 'page'); $('#pages').classList.toggle('hidden', v !== 'page');
   $('#viewBtn').textContent = v === 'page' ? 'Text view' : 'Page view';
   if (v === 'page' && !$('#pages').children.length) buildPages();
+  pageZoom.setActive(v === 'page');
   if (v === 'page') drawHls();
-  highlight(S.pos, true); layoutNotes();
+  highlight(readingPosition(), true); layoutNotes();
+  contents?.refresh();
 }
 function buildPages(){
   const box = $('#pages'); box.innerHTML = '';
@@ -857,15 +840,9 @@ function paint(i){
   const t = S.sents[i].t;
   const cover = S.hls.filter(h => h.s1 <= i && i <= h.s2)
     .map(h => ({h, a: i === h.s1 ? h.o1 : 0, b: i === h.s2 ? h.o2 : t.length})).filter(x => x.b > x.a);
-  if (!cover.length){ if (e.dataset.painted){ e.textContent = t; delete e.dataset.painted; } return; }
-  const cuts = [...new Set([0, t.length, ...cover.flatMap(x => [x.a, x.b])])].sort((a, b) => a - b);
-  e.textContent = ''; e.dataset.painted = '1';
-  for (let k = 0; k < cuts.length - 1; k++){
-    const a = cuts[k], b = cuts[k+1], piece = t.slice(a, b);
-    const top = cover.filter(x => x.a <= a && x.b >= b).pop();
-    if (top){ const m = document.createElement('mark'); m.className = 'hl c' + top.h.c + (top.h.note ? ' noted' : ''); m.dataset.h = top.h.id; m.textContent = piece; e.appendChild(m); }
-    else e.appendChild(document.createTextNode(piece));
-  }
+  if (!cover.length && !e.dataset.painted) return;
+  if (cover.length) ReaderTypography.reveal(e);
+  ReaderTypography.fillSentence(e, S.sents[i], cover);
 }
 function paintRange(a, b){ for (let i = a; i <= b; i++) paint(i); }
 function paintAll(){
@@ -948,7 +925,7 @@ function select(i, scroll){
   S.sel = i;
   let e;
   if (S.view === 'page'){ lineBoxes(wordsOfSent(i)).forEach(b => { const d = place(b, 'selb'); e ||= d; }); }
-  else { e = el(i); e?.classList.add('sel'); }
+  else { e = el(i); ReaderTypography.reveal(e); e?.classList.add('sel'); }
   if (!e) return;
   if (scroll) e.scrollIntoView({block:'center'});
   showMenu(e.getBoundingClientRect(), '<button data-act="read">Read from here</button><button data-act="mark">Highlight sentence</button><button data-act="ask">Ask about this</button>', act => {
@@ -979,6 +956,7 @@ function openEditor(id){
 }
 function flash(id){
   const ms = document.querySelectorAll(`mark.hl[data-h="${id}"], .box.hlb[data-h="${id}"]`); const a = anchorOf(id); if (!a) return;
+  ReaderTypography.reveal(a);
   a.scrollIntoView({block:'center', behavior:'smooth'});
   ms.forEach(m => m.classList.add('flash')); setTimeout(() => ms.forEach(m => m.classList.remove('flash')), 1200);
 }
@@ -1083,14 +1061,15 @@ document.fonts?.ready.then(layoutNotes);
 ['wheel','touchmove'].forEach(ev => $('#reader').addEventListener(ev, () => { if (menuOpen && !pendingSel) deselect(); }, {passive:true}));
 ['wheel','touchmove','keydown'].forEach(ev => $('#reader').addEventListener(ev, () => lastUserScroll = Date.now(), {passive:true}));
 $('#play').onclick = () => S.mode === 'reading' ? pauseReading() : (S.anchor != null ? endCall(true) : startReading());
-const step = d => { if (!S.sents.length) return; S.pos = Math.max(0, Math.min(S.sents.length - 1, S.pos + d)); S.mode === 'reading' ? startReading() : (highlight(S.pos, true), saveSoon()); };
+const step = d => { if (!S.sents.length) return; S.pos = Math.max(0, Math.min(S.sents.length - 1, readingPosition() + d)); S.mode === 'reading' ? startReading() : (highlight(S.pos, true), saveSoon()); };
 $('#prev').onclick = () => step(-1);
 $('#next').onclick = () => step(1);
 $('#talk').onclick = () => ['listening','thinking','speaking'].includes(S.mode) ? endCall(true) : startCall();
 $('#send').onclick = () => { const t = $('#input').value.trim(); if (!t || !S.sents.length) return; if (S.anchor == null){ stopAudio(); S.anchor = S.pos; } userSaid(t); };
 $('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('#send').click(); } });
 $('#input').addEventListener('focus', () => { if (S.mode === 'reading'){ stopAudio(); S.anchor = S.pos; setMode('listening'); stopRec(); } });
-['voice','speed','lang'].forEach(id => $('#' + id).onchange = () => { pref.set(id, $('#' + id).value); if (S.mode === 'reading') startReading(); if (id === 'lang' && rec){ const m = S.mode; stopRec(); if (m === 'listening') listen(); else ensureRec(); } });
+$('#speed').addEventListener('change', () => pref.set('speed', $('#speed').value));
+$('#voice').onchange = $('#speed').onchange = () => { if (S.mode === 'reading') startReading(); };
 // What to leave out when reading aloud (any combination, or nothing)
 const skipSet = new Set((() => { try{ return JSON.parse(pref.get('skipset', '["caption","table","code","small"]')); }catch(e){ return []; } })());
 document.querySelectorAll('.chip[data-skip]').forEach(b => {
@@ -1107,7 +1086,7 @@ function nextReadable(i, n){ const out = []; for (let j = i + 1; j < S.sents.len
 $('#barge').onchange = () => pref.set('barge', $('#barge').checked ? '1' : '0');
 document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => openTab(b.dataset.tab));
 document.addEventListener('keydown', e => {
-  if (e.target.closest('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('textarea,input,select,.toc-panel,.toc-toggle,.library-context-menu,.library-rename-dialog,.library-more') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Space'){ e.preventDefault();
     if (S.mode === 'speaking' || S.mode === 'thinking') interruptAI();
     else if (S.mode === 'reading') pauseReading();
