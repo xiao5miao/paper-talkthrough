@@ -54,6 +54,18 @@ header h1{font:600 1.05rem/1.3 var(--read);margin:0;flex:1;min-width:0;white-spa
 .page-zoom button:disabled{opacity:.4;cursor:default}
 #zoomReset{min-width:4rem;font-variant-numeric:tabular-nums;font-size:.9rem}
 .text{max-width:var(--measure,38rem);margin:0 auto;font:400 var(--fs,1.2rem)/var(--lh,1.8) var(--read)}
+/* Contents sidebar can be tucked away on wide screens; the Contents button brings it back */
+.toc-collapse{display:none;border:0;background:none;color:var(--muted);font:400 1.2rem/1 var(--ui);padding:.15rem .45rem;border-radius:6px;cursor:pointer}
+.toc-collapse:hover{color:var(--ink);background:var(--panel)}
+@media (min-width:1101px){
+  .toc-collapse{display:inline-flex}
+  body.toc-collapsed .toc-panel{display:none!important}
+  body.toc-collapsed .toc-toggle:not([hidden]){display:inline-flex}
+}
+@media (min-width:1101px) and (max-width:1520px){
+  body.toc-collapsed .main #margin{display:block}
+  body.toc-collapsed mark.hl.noted::after{content:none}
+}
 /* Reading settings (Aa) */
 #readBtn{font:600 .95rem/1 var(--read);padding:.4rem .75rem}
 .readset{position:fixed;z-index:30;width:19rem;background:var(--page);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:.9rem 1rem;font-size:.9rem}
@@ -235,7 +247,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
   <div id="trans" class="hidden" role="status" aria-live="polite"><button class="x" type="button" aria-label="Close translation">×</button><span class="lbl"></span><div class="out"></div></div>
   <div class="main">
     <nav class="toc-panel" id="contentsPanel" aria-label="Table of contents" hidden>
-      <div class="toc-heading"><h2>Contents</h2><button class="toc-close" type="button" aria-label="Close table of contents">×</button></div>
+      <div class="toc-heading"><h2>Contents</h2><button class="toc-collapse" id="tocCollapse" type="button" title="Hide contents" aria-label="Hide contents">«</button><button class="toc-close" type="button" aria-label="Close table of contents">×</button></div>
       <ol class="toc-list"></ol>
     </nav>
     <div id="reader">
@@ -406,7 +418,7 @@ async function openDoc(id){
   pageZoom.setActive(false);
   $('#pages').innerHTML = ''; $('#pages').classList.add('hidden'); $('#text').classList.remove('hidden');
   render();
-  $('#viewBtn').classList.remove('hidden'); $('#exportBtn').classList.remove('hidden'); $('#readBtn').classList.remove('hidden'); $('#transWrap').classList.remove('hidden'); $('#viewBtn').textContent = 'Page view';
+  $('#viewBtn').classList.remove('hidden'); $('#exportBtn').classList.remove('hidden'); $('#readBtn').classList.remove('hidden'); $('#readBtn').hidden = false; $('#transWrap').classList.remove('hidden'); $('#viewBtn').textContent = 'Page view';
   try{
     S.geo = await (await api('/api/geo/' + id)).json();
     G = {bySent: [], byPage: {}};
@@ -769,6 +781,7 @@ function setView(v, keepPlace){
   S.view = v; pref.set('view', v); deselect();
   $('#text').classList.toggle('hidden', v === 'page'); $('#pages').classList.toggle('hidden', v !== 'page');
   $('#viewBtn').textContent = v === 'page' ? 'Text view' : 'Page view';
+  $('#readBtn').hidden = v === 'page'; if (v === 'page') closeReadSet();   // text settings do nothing on PDF pages
   if (v === 'page' && !$('#pages').children.length) buildPages();
   pageZoom.setActive(v === 'page');
   if (v === 'page') drawHls();
@@ -918,12 +931,13 @@ document.addEventListener('mouseup', e => {
   }
   document.querySelectorAll('.box.selb').forEach(x => x.remove());
   if (d.moved) return;
+  if (e.detail >= 2 && d.start >= 0){ deselect(); closeTranslation(); readFrom(S.geo.words[d.start][0]); return; }  // double-click: read from here
   if (d.dismiss){ deselect(); return; }
   if (d.start < 0) return;
   const w = S.geo.words[d.start];
   const h = [...S.hls].reverse().find(h => (w[0] > h.s1 || (w[0] === h.s1 && w[2] > h.o1)) && (w[0] < h.s2 || (w[0] === h.s2 && w[1] < h.o2)));
   if (h){ deselect(); highlightMenu(h, rect); return; }
-  if (S.mode === 'reading'){ deselect(); S.pos = w[0]; startReading(); } else select(w[0]);
+  select(w[0]);   // a single click only opens the menu, even while reading
 });
 function hlText(s1, o1, s2, o2, max = 300){
   const parts = []; for (let i = s1; i <= s2; i++) parts.push(S.sents[i].t.slice(i === s1 ? o1 : 0, i === s2 ? o2 : undefined));
@@ -981,7 +995,7 @@ function readSelection(){
 // Floating menu
 function showMenu(rect, html, onClick){
   const t = $('#tools'); t.innerHTML = html; t.classList.add('on'); menuOpen = true;
-  t.onclick = e => { const b = e.target.closest('button'); if (b){ e.stopPropagation(); onClick(b.dataset.act, b.dataset.c); } };
+  t.onclick = e => { if (e.detail >= 2) return; const b = e.target.closest('button'); if (b){ e.stopPropagation(); onClick(b.dataset.act, b.dataset.c); } };
   const top = rect.bottom + 8 + t.offsetHeight > innerHeight - 90 ? rect.top - t.offsetHeight - 8 : rect.bottom + 8;
   t.style.top = Math.max(8, top) + 'px';
   t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, rect.left)) + 'px';
@@ -998,7 +1012,7 @@ function selectionMenu(sel){
   pendingSel = sel;
   showMenu(sel.rect, swatches(0) + '<span class="sep"></span><button data-act="note">Highlight + note</button><button data-act="read">Read from here</button><button data-act="ask">Ask about this</button><button data-act="trans">Translate</button>', (act, c) => {
     if (act === 'read'){ getSelection().removeAllRanges(); deselect(); readFrom(sel.s1); return; }
-    if (act === 'trans'){ const r = sel.rect; deselect(); translate(hlText(sel.s1, sel.o1, sel.s2, sel.o2, 3000), r); return; }
+    if (act === 'trans'){ const r = sel.rect; deselect(); translate(hlText(sel.s1, sel.o1, sel.s2, sel.o2, 3000), r, sel); return; }
     if (act === 'ask'){
       const focus = {text: hlText(sel.s1, sel.o1, sel.s2, sel.o2, 3000)};
       getSelection().removeAllRanges(); deselect(); startCall(sel.s1, focus); return;
@@ -1016,7 +1030,7 @@ function highlightMenu(h, rect){
     `<button data-act="note">${h.note ? 'Edit note' : 'Add note'}</button><button data-act="read">Read from here</button><button data-act="ask">Ask about this</button><button data-act="trans">Translate</button><button data-act="del">Delete</button>`,
     (act, c) => {
       deselect();
-      if (act === 'trans') translate(hlText(h.s1, h.o1, h.s2, h.o2, 3000), rect);
+      if (act === 'trans') translate(hlText(h.s1, h.o1, h.s2, h.o2, 3000), rect, h);
       if (act === 'color'){ h.c = +c; refresh(h); }
       if (act === 'note') openEditor(h.id);
       if (act === 'read') readFrom(h.s1);
@@ -1036,7 +1050,7 @@ function select(i, scroll){
   const box = e.getBoundingClientRect();
   showMenu(box, '<button data-act="read">Read from here</button><button data-act="mark">Highlight sentence</button><button data-act="ask">Ask about this</button><button data-act="trans">Translate</button>', act => {
     deselect();
-    if (act === 'trans') translate(S.sents[i].t, box);
+    if (act === 'trans') translate(S.sents[i].t, box, {s1:i, o1:0, s2:i, o2:S.sents[i].t.length});
     if (act === 'read') readFrom(i);
     if (act === 'mark'){ const h = {id:newId(), s1:i, o1:0, s2:i, o2:S.sents[i].t.length, c:1, note:'', text:S.sents[i].t.slice(0,300)}; S.hls.push(h); S.hls.sort(byPos); refresh(h); }
     if (act === 'ask') startCall(i, {text: S.sents[i].t});
@@ -1153,15 +1167,21 @@ drop.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfe
 // A click jumps / opens a menu. A drag selects text for highlighting and never jumps.
 let dismissing = false;
 $('#text').addEventListener('mousedown', () => { dismissing = menuOpen; });
-$('#text').addEventListener('mouseup', () => setTimeout(() => { const sel = readSelection(); if (sel) selectionMenu(sel); }, 0));
+$('#text').addEventListener('mouseup', e => { if (e.detail >= 2) return; setTimeout(() => { const sel = readSelection(); if (sel) selectionMenu(sel); }, 0); });
+// Double-click a sentence: start reading from there
+$('#text').addEventListener('dblclick', e => {
+  const s = e.target.closest('.s'); if (!s) return;
+  getSelection().removeAllRanges(); dismissing = false; deselect(); closeTranslation();
+  readFrom(+s.dataset.i);
+});
 $('#text').addEventListener('click', e => {
+  if (e.detail >= 2) return;                                 // part of a double-click
   if (!getSelection().isCollapsed) return;                  // that was a drag-select
   if (dismissing){ dismissing = false; deselect(); return; } // first click just closes an open menu
   const m = e.target.closest('mark.hl');
   if (m){ const h = S.hls.find(x => x.id === m.dataset.h); if (h){ deselect(); highlightMenu(h, m.getBoundingClientRect()); return; } }
   const s = e.target.closest('.s'); if (!s) return;
-  const i = +s.dataset.i;
-  if (S.mode === 'reading'){ deselect(); S.pos = i; startReading(); } else select(i);
+  select(+s.dataset.i);   // a single click only opens the menu, even while reading
 });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#tools') && !e.target.closest('#text')) deselect(); });
 addEventListener('resize', () => { layoutNotes(); });
@@ -1191,6 +1211,19 @@ document.querySelectorAll('.chip[data-skip]').forEach(b => {
 // Captions, tables, code and small print are shown in grey and (by default) not read aloud
 const readable = i => S.sents[i] && !(S.sents[i].k && skipSet.has(S.sents[i].k));
 function nextReadable(i, n){ const out = []; for (let j = i + 1; j < S.sents.length && out.length < n; j++) if (readable(j)) out.push(j); return out; }
+
+/* ---------------- contents sidebar: hide / show ---------------- */
+function setContentsCollapsed(v){
+  document.body.classList.toggle('toc-collapsed', v); pref.set('toccollapsed', v ? '1' : '0');
+  $('#contentsToggle').title = v ? 'Show contents' : 'Table of contents';
+  requestAnimationFrame(() => { layoutNotes(); contents?.refresh(); updateToCurrent(); });
+}
+setContentsCollapsed(pref.get('toccollapsed', '0') === '1');
+$('#tocCollapse').onclick = () => setContentsCollapsed(true);
+// On wide screens the Contents button just brings the sidebar back (on small screens it opens the overlay as before)
+$('#contentsToggle').addEventListener('click', e => {
+  if (innerWidth > 1100 && document.body.classList.contains('toc-collapsed')){ e.stopImmediatePropagation(); setContentsCollapsed(false); }
+}, true);
 
 /* ---------------- reading settings (Text view) ---------------- */
 const LANGS = [['zh-Hans','简体中文'],['zh-Hant','繁體中文'],['en','English'],['es','Español'],['fr','Français'],['de','Deutsch'],
@@ -1243,12 +1276,44 @@ document.addEventListener('mousedown', e => {
 applyReadSettings();
 
 /* ---------------- translation of selected text ---------------- */
-let transAbort = null;
-function closeTranslation(){ transAbort?.abort(); $('#trans').classList.add('hidden'); }
+let transAbort = null, transSpan = null, transPlace = null;
+function closeTranslation(){ transAbort?.abort(); transSpan = null; $('#trans').classList.add('hidden'); }
+// Where a passage is on screen right now (all of its lines), in either view
+function spanRect(span){
+  if (!span) return null;
+  const boxes = [];
+  if (S.view === 'page' && S.geo){
+    for (const b of lineBoxes(wordsOfHl(span))){
+      const wrap = document.querySelector(`.pgwrap[data-pg="${b.pg}"]`); if (!wrap) continue;
+      const r = wrap.getBoundingClientRect(), [pw, ph] = S.geo.pages[b.pg - 1];
+      boxes.push({left:r.left + b.x0 / pw * r.width, right:r.left + b.x1 / pw * r.width, top:r.top + b.y0 / ph * r.height, bottom:r.top + b.y1 / ph * r.height});
+    }
+  } else {
+    for (let i = span.s1; i <= span.s2; i++) for (const r of el(i)?.getClientRects() || []) boxes.push(r);
+  }
+  if (!boxes.length) return null;
+  return {left:Math.min(...boxes.map(b => b.left)), right:Math.max(...boxes.map(b => b.right)),
+          top:Math.min(...boxes.map(b => b.top)), bottom:Math.max(...boxes.map(b => b.bottom))};
+}
+// Put the popup just below the passage; above it only when there's no room below
+function placeTranslation(rect){
+  const box = $('#trans'), h = box.offsetHeight, gap = 10;
+  let top = rect.bottom + gap;
+  if (top + h > innerHeight - gap && rect.top - gap - h >= gap) top = rect.top - gap - h;
+  box.style.top = Math.max(gap, Math.min(innerHeight - h - gap, top)) + 'px';
+  box.style.left = Math.max(gap, Math.min(innerWidth - box.offsetWidth - gap, rect.left)) + 'px';
+}
+// Follow the passage when the page scrolls
+$('#reader').addEventListener('scroll', () => {
+  if ($('#trans').classList.contains('hidden')) return;
+  const r = spanRect(transSpan); if (r) placeTranslation(r);
+}, {passive:true});
 $('#trans .x').onclick = closeTranslation;
-async function translate(text, rect){
+async function translate(text, rect, span){
   text = (text || '').trim(); if (!text) return;
   getSelection().removeAllRanges();
+  transSpan = span ? {s1:span.s1, o1:span.o1, s2:span.s2, o2:span.o2} : null;
+  rect = spanRect(transSpan) || rect;
   const lang = $('#transLang').value, name = LANGS.find(([c]) => c === lang)?.[1] || lang;
   const box = $('#trans'), out = box.querySelector('.out');
   if (!lang){
@@ -1256,21 +1321,16 @@ async function translate(text, rect){
     out.className = 'out pick';
     out.innerHTML = '<span>Which language should I translate into? You can change it later at the top of the page.</span><select aria-label="Translation language">' + langOptions() + '</select>';
     const pick = out.querySelector('select'); pick.value = '';
-    pick.onchange = () => { setTransLang(pick.value); translate(text, rect); };
+    pick.onchange = () => { setTransLang(pick.value); translate(text, rect, span); };
     box.classList.remove('hidden');
-    box.style.top = Math.min(innerHeight - box.offsetHeight - 10, rect.bottom + 10) + 'px';
-    box.style.left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 10, rect.left)) + 'px';
+    placeTranslation(rect);
     pick.focus();
     return;
   }
   box.querySelector('.lbl').textContent = 'Translation · ' + name;
   out.className = 'out wait'; out.textContent = 'Translating…';
   box.classList.remove('hidden');
-  const place = () => {
-    const below = rect.bottom + 10, h = box.offsetHeight;
-    box.style.top = (below + h > innerHeight - 10 ? Math.max(10, rect.top - h - 10) : below) + 'px';
-    box.style.left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 10, rect.left)) + 'px';
-  };
+  const place = () => placeTranslation(spanRect(transSpan) || rect);
   place();
   transAbort?.abort(); const ctl = transAbort = new AbortController();
   try{
