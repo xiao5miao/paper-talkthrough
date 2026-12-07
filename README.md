@@ -24,7 +24,6 @@ It runs on your own computer. The reading voice is free and works offline; only 
 - **Export** a copy of the PDF with all your highlights and notes.
 - **Web and paper search**: the AI can look up background knowledge (free sources: DuckDuckGo, Wikipedia, and the OpenAlex research-paper database).
 - **Skips clutter** when reading: figure captions, tables, code, small print, and optionally citations like "(Smith et al., 2019)".
-- **Phone version** (optional): a simplified page you can use on your phone while your computer stays at home.
 
 ## What you need
 
