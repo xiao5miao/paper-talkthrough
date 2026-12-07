@@ -2,8 +2,13 @@
 .env
 # Your documents, reading progress, notes and conversations
 library/
+# Backup copies of the library
+library-*/
 # Voice model files (downloaded by download_models.py)
 models/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Local Python environment
+.venv/
