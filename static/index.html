@@ -40,7 +40,7 @@ header h1{font:600 1.05rem/1.3 var(--read);margin:0;flex:1;min-width:0;white-spa
 .btn{border:1px solid var(--line);background:var(--page);border-radius:999px;padding:.4rem .85rem}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.main{flex:1;min-height:0;display:flex}
+.main{flex:1;min-height:0;display:flex;position:relative}
 #reader{flex:1;min-width:0;overflow:auto;padding:2rem 1.25rem 4rem;background:var(--page)}
 #reader.page-view{overflow-anchor:none;scrollbar-gutter:stable}
 #reader.page-view .doc{width:max-content;min-width:100%}
@@ -60,8 +60,20 @@ header h1{font:600 1.05rem/1.3 var(--read);margin:0;flex:1;min-width:0;white-spa
 @media (min-width:1101px){
   .toc-collapse{display:inline-flex}
   body.toc-collapsed .toc-panel{display:none!important}
-  body.toc-collapsed .toc-toggle:not([hidden]){display:inline-flex}
+  body.toc-collapsed .main:has(.toc-panel:not([hidden])) .edge-tab.left{display:flex}
 }
+/* A hidden panel leaves a slim rounded tab on its edge; click it to pull the panel back out */
+.edge-tab{display:none;position:absolute;top:50%;transform:translateY(-50%);z-index:12;width:1.35rem;height:5.5rem;padding:0;
+  align-items:center;justify-content:center;border:1px solid var(--line);background:var(--page);color:var(--muted);
+  box-shadow:0 2px 10px rgba(0,0,0,.08);cursor:pointer;font-size:.95rem;transition:width .15s,color .15s,background .15s}
+.edge-tab:hover,.edge-tab:focus-visible{width:1.75rem;color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--page))}
+.edge-tab.left{left:0;border-left:0;border-radius:0 10px 10px 0}
+.edge-tab.right{right:0;border-right:0;border-radius:10px 0 0 10px}
+body.side-collapsed aside{display:none}
+body.side-collapsed .edge-tab.right{display:flex}
+.home .edge-tab{display:none!important}
+.side-collapse{flex:0 0 auto;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font-size:1.1rem;padding:.4rem .8rem}
+.side-collapse:hover{color:var(--ink)}
 @media (min-width:1101px) and (max-width:1520px){
   body.toc-collapsed .main #margin{display:block}
   body.toc-collapsed mark.hl.noted::after{content:none}
@@ -167,6 +179,8 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
 .convhead span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .convhead button{background:none;border:0;color:var(--accent);font-size:.85rem;padding:0;white-space:nowrap}
 #live{min-height:1.5em;color:var(--muted);font-style:italic;padding:0 .2rem .4rem}
+.callhint{padding:.45rem 1rem;border-top:1px solid var(--line);font-size:.82rem;color:var(--muted);text-align:center}
+.callhint kbd{font:600 .75rem/1 var(--ui);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:.12rem .35rem;background:var(--page);color:var(--ink)}
 .compose{border-top:1px solid var(--line);padding:.6rem;display:flex;gap:.4rem;align-items:flex-end}
 .compose textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:.5rem .7rem;background:var(--page);max-height:8rem}
 .icon{width:2.5rem;height:2.5rem;border-radius:50%;border:1px solid var(--line);background:var(--page);display:grid;place-items:center;flex:0 0 auto;padding:0}
@@ -194,8 +208,6 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
 .chip[data-skip]:not([aria-pressed="true"]):not(:hover){opacity:.6}
 .chip[aria-pressed="true"]::before{width:1.05em;opacity:1}
 .call{display:flex;align-items:center;justify-content:flex-end;gap:1rem}
-.call .barge{font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:.45rem;white-space:nowrap}
-.call .barge input{accent-color:var(--accent);margin:0}
 #callState{font-weight:700;display:flex;align-items:center;gap:.45rem;color:var(--muted)}
 #callState .dot{width:.7rem;height:.7rem;border-radius:50%;background:currentColor}
 #callState.listening{color:var(--live)} #callState.listening .dot{animation:pulse 1.2s infinite}
@@ -250,6 +262,8 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
       <div class="toc-heading"><h2>Contents</h2><button class="toc-collapse" id="tocCollapse" type="button" title="Hide contents" aria-label="Hide contents">«</button><button class="toc-close" type="button" aria-label="Close table of contents">×</button></div>
       <ol class="toc-list"></ol>
     </nav>
+    <button class="edge-tab left" id="tocHandle" type="button" title="Show contents" aria-label="Show contents">›</button>
+    <button class="edge-tab right" id="sideHandle" type="button" title="Show conversation and notes" aria-label="Show conversation and notes">‹</button>
     <div id="reader">
       <div class="empty" id="empty">
         <h2>Listen to a paper. Call in whenever you have a question.</h2>
@@ -269,10 +283,12 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected="true" data-tab="call">Call</button>
         <button role="tab" aria-selected="false" data-tab="notes">Notes</button>
+        <button class="side-collapse" id="sideCollapse" type="button" title="Hide this panel" aria-label="Hide conversation and notes">»</button>
       </div>
       <div class="convhead"><span id="convTitle"></span><button id="clearChat">Clear conversation</button></div>
       <div class="pane" id="callPane"><div id="msgs"></div><div id="live" dir="auto"></div></div>
       <div class="pane" id="notesPane" hidden><div id="noteList"></div></div>
+      <div class="callhint hidden" id="callHint"><kbd>Space</kbd> send your question · <kbd>Space</kbd> again interrupts the AI</div>
       <div class="compose" id="compose">
         <textarea id="input" rows="1" placeholder="Or type a question…"></textarea>
         <button class="icon" id="send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
@@ -303,7 +319,6 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
     <div class="call">
       <span id="callState" class="hidden" role="status"><span class="dot"></span><span id="callText"></span></span>
       <span class="keys" id="keys">Space play/pause</span>
-      <label class="barge" title="On: you can also interrupt the AI just by talking (use headphones). The Space key always interrupts."><input type="checkbox" id="barge" checked> Interrupt by talking</label>
       <button class="talk" id="talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg><span id="talkLabel">Call</span></button>
     </div>
   </div>
@@ -353,7 +368,7 @@ function saveNow(){
 async function init(){
   try{ config = await (await api('/api/config')).json(); }catch(e){ config = {}; }
   CallSpeech.configureVoice($('#voice'), config);
-  $('#speed').value = pref.get('speed', '1'); $('#barge').checked = pref.get('barge', '1') === '1';
+  $('#speed').value = pref.get('speed', '1');
   const w = [];
   if (!config.tts_ok) w.push('The voice model isn’t installed. In the project folder run <b>python download_models.py</b>, then restart the server.');
   if (!config.ai_ok) w.push('No API key found. Put your key in the <b>.env</b> file (see README), then restart the server. Reading still works without it.');
@@ -574,27 +589,41 @@ function pauseReading(){ S.pos = readingPosition(); stopAudio(); setMode('idle')
 /* ---------- multilingual microphone input ---------- */
 let aiSaying = '', carry = '', lastSent = '', lastSentAt = 0, callLanguage = '';
 const inCall = () => ['listening','thinking','speaking'].includes(S.mode);
-const bargeOn = () => !$('#barge') || $('#barge').checked;
-const micPaused = () => false;
-function voiceStatus(text){ if (S.mode === 'listening') $('#callText').textContent = text; }
+// Push-to-talk: you talk, then press Space to send. The mic is off while the AI thinks or speaks,
+// so it never hears itself and nothing waits for a silence.
+let awaitingText = false;
+const micPaused = () => S.mode !== 'listening' || awaitingText;
+const LISTEN_HINT = 'Listening · press Space when you’re done';
+function voiceStatus(text){
+  if (S.mode !== 'listening') return;
+  $('#callText').textContent = text === 'Listening' ? LISTEN_HINT : text === 'Hearing you…' ? 'Hearing you · press Space to send' : text;
+}
+function endMyTurn(){
+  if (awaitingText) return;
+  awaitingText = true; tick();
+  $('#callText').textContent = 'Recognizing your question…';
+  localVoice.endTurn();
+}
 function voiceFailure(message){
   aiAbort?.abort(); stopAudio(); stopRec(); micDenied = true; setMode('idle');
   $('#live').textContent = message; sys(message);
 }
 const localVoice = LocalVoiceInput.create({
   paused:micPaused, onStatus:voiceStatus, onError:voiceFailure,
-  referenceText:() => aiSaying,
-  onText:(text, {language, reference} = {}) => {
-    if (!inCall()) return;
-    if (reference && !CallSpeech.isUserSpeech(text, reference)) return;
-    if (S.mode !== 'listening'){
-      if (!bargeOn() || isRepeat(text) || !CallSpeech.isUserSpeech(text, aiSaying)) return;
-      bargeIn(language);
-    }
+  onText:(text, {language} = {}) => {
+    awaitingText = false;
+    if (S.mode !== 'listening') return;
     $('#live').textContent = text; lastSent = text; lastSentAt = Date.now(); userSaid(text, language);
+  },
+  onEmpty:() => {
+    awaitingText = false;
+    if (S.mode !== 'listening') return;
+    $('#callText').textContent = LISTEN_HINT;
+    $('#live').textContent = 'I didn’t hear anything. Say your question, then press Space.';
   },
 });
 function listen(){
+  awaitingText = false;
   setMode('listening'); $('#live').textContent = '';
   if (!micDenied) localVoice.start();
 }
@@ -752,7 +781,7 @@ function renderMsg(m){
 }
 function sys(t){ addMsg('sys', t); }
 function renderChat(){
-  $('#msgs').innerHTML = S.chat.length ? '' : '<p class="hint">Press Call any time. Just talk: ask what a sentence means, what a term is, whether they used code. Say “repeat that”, “go back”, or “move on”. Hanging up resumes reading from the sentence you stopped on.</p>';
+  $('#msgs').innerHTML = S.chat.length ? '' : '<p class="hint"><b>How to talk:</b> press <b>Call</b>, say your question, then press <b>Space</b> to send it. While the AI is answering, press <b>Space</b> to interrupt and ask something else.<br><br>Ask what a sentence means, what a term is, whether they used code. Say “repeat that”, “go back”, or “move on”. Hanging up resumes reading from the sentence you stopped on.</p>';
   S.chat.forEach(renderMsg);
 }
 function scrollChat(){ const p = $('#callPane'); p.scrollTop = p.scrollHeight; }
@@ -766,8 +795,9 @@ function setMode(m){
   $('#talk').classList.toggle('end', inCall);
   $('#talkLabel').textContent = inCall ? 'Hang up & keep reading' : 'Call';
   const cs = $('#callState'); cs.className = inCall ? m : 'hidden';
-  $('#callText').textContent = {listening:'Listening', thinking:'Thinking', speaking:'Speaking (Space to interrupt)'}[m] || '';
+  $('#callText').textContent = {listening:LISTEN_HINT, thinking:'Thinking · Space to interrupt', speaking:'Speaking · Space to interrupt'}[m] || '';
   $('#keys').classList.toggle('hidden', inCall);
+  $('#callHint').classList.toggle('hidden', !(inCall && S.anchor != null));
 }
 function stopEverything(){ stopRec(); aiAbort?.abort(); stopAudio(); setMode('idle'); }
 
@@ -1136,6 +1166,7 @@ function renderNotes(){
   });
 }
 function openTab(tab){
+  if (document.body.classList.contains('side-collapsed')) setSideCollapsed(false);
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   $('#callPane').hidden = tab !== 'call'; $('#notesPane').hidden = tab !== 'notes';
   $('#compose').classList.toggle('hidden', tab !== 'call');
@@ -1220,10 +1251,15 @@ function setContentsCollapsed(v){
 }
 setContentsCollapsed(pref.get('toccollapsed', '0') === '1');
 $('#tocCollapse').onclick = () => setContentsCollapsed(true);
-// On wide screens the Contents button just brings the sidebar back (on small screens it opens the overlay as before)
-$('#contentsToggle').addEventListener('click', e => {
-  if (innerWidth > 1100 && document.body.classList.contains('toc-collapsed')){ e.stopImmediatePropagation(); setContentsCollapsed(false); }
-}, true);
+$('#tocHandle').onclick = () => setContentsCollapsed(false);
+/* ---------------- conversation / notes panel: hide / show ---------------- */
+function setSideCollapsed(v){
+  document.body.classList.toggle('side-collapsed', v); pref.set('sidecollapsed', v ? '1' : '0');
+  requestAnimationFrame(() => { layoutNotes(); updateToCurrent(); });
+}
+setSideCollapsed(pref.get('sidecollapsed', '0') === '1');
+$('#sideCollapse').onclick = () => setSideCollapsed(true);
+$('#sideHandle').onclick = () => setSideCollapsed(false);
 
 /* ---------------- reading settings (Text view) ---------------- */
 const LANGS = [['zh-Hans','简体中文'],['zh-Hant','繁體中文'],['en','English'],['es','Español'],['fr','Français'],['de','Deutsch'],
@@ -1348,16 +1384,19 @@ async function translate(text, rect, span){
   place();
 }
 
-// Blur afterwards: a focused checkbox would swallow the Space key that interrupts the AI.
-$('#barge').onchange = () => { pref.set('barge', $('#barge').checked ? '1' : '0'); $('#barge').blur(); };
 document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => openTab(b.dataset.tab));
 document.addEventListener('keydown', e => {
   if (e.target.closest('textarea,input:not([type=checkbox]),select,.toc-panel,.toc-toggle,.library-context-menu,.library-rename-dialog,.library-more') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Space'){ e.preventDefault();
-    if (S.mode === 'speaking' || S.mode === 'thinking') interruptAI();
+    if (e.repeat) return;
+    if (S.mode === 'listening' && S.anchor != null) endMyTurn();
+    else if (S.mode === 'speaking' || S.mode === 'thinking') interruptAI();
     else if (S.mode === 'reading') pauseReading();
     else if (S.mode === 'idle') startReading(); }
   if (e.key === 'Escape'){ deselect(); closeTranslation(); closeReadSet(); }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'Space' && !e.target.closest('textarea,input,select,.toc-panel,.library-context-menu,.library-rename-dialog,.library-more')) e.preventDefault();
 });
 addEventListener('pagehide', saveNow);
 init();
