@@ -1,7 +1,8 @@
-/* Capture complete utterances so Whisper can detect the language of each one. */
+/* Capture complete utterances so Whisper can detect the language of each one.
+   Push-to-talk: a turn ends when the caller calls endTurn() (the Space key), not after a silence. */
 const LocalVoiceInput = (() => {
-  function create({paused = () => false, audioContext, referenceText = () => '', onStatus, onText, onError}){
-    let active = false, generation = 0, starting = null;
+  function create({paused = () => false, audioContext, referenceText = () => '', onStatus, onText, onError, onEmpty = () => {}}){
+    let active = false, generation = 0, starting = null, endTurnNow = null;
     let stream = null, context = null, timer = null, recorder = null;
     const requests = new Set();
 
@@ -15,7 +16,7 @@ const LocalVoiceInput = (() => {
 
     function stop(){
       active = false; generation++; starting = null;
-      clearInterval(timer); timer = null;
+      clearInterval(timer); timer = null; endTurnNow = null;
       if (recorder && recorder.state !== 'inactive') recorder.stop();
       recorder = null;
       stream?.getTracks().forEach(track => track.stop()); stream = null;
@@ -77,7 +78,7 @@ const LocalVoiceInput = (() => {
         function capture(){
           if (!active || my !== generation || paused() || recorder) return;
           const current = new MediaRecorder(stream, type ? {mimeType:type} : undefined);
-          const state = {started:Date.now(), lastVoice:0, voiced:0, speech:false, discard:false, reference:'', chunks:[]};
+          const state = {started:Date.now(), lastVoice:0, voiced:0, speech:false, discard:false, ended:false, reference:'', chunks:[]};
           clip = state; recorder = current;
           current.ondataavailable = event => { if (event.data.size) state.chunks.push(event.data); };
           current.onerror = event => fail(event.error || new Error('The microphone recording stopped. Try Call again.'), my);
@@ -85,7 +86,8 @@ const LocalVoiceInput = (() => {
             if (!active || my !== generation) return;
             if (recorder === current){ recorder = null; clip = null; }
             capture();
-            if (state.discard || !state.speech || state.voiced < 150) return;
+            if (state.discard) return;
+            if (!state.speech || state.voiced < 150){ if (state.ended) onEmpty(); return; }
             const blob = new Blob(state.chunks, {type:current.mimeType});
             if (!blob.size) return;
             // Capture can continue through a slow transcription. Deliver turns in recording order.
@@ -108,6 +110,10 @@ const LocalVoiceInput = (() => {
           if (!recorder || recorder.state === 'inactive') return;
           clip.discard = discard; recorder.stop();
         }
+        endTurnNow = () => {
+          if (!recorder || recorder.state === 'inactive'){ onEmpty(); return; }
+          clip.ended = true; finish();
+        };
         timer = setInterval(() => {
           if (!active || my !== generation) return;
           if (stream.getAudioTracks().every(track => track.readyState === 'ended')){
@@ -125,8 +131,9 @@ const LocalVoiceInput = (() => {
             clip.reference = referenceText() || clip.reference;
             if (clip.voiced >= 150 && !clip.speech){ clip.speech = true; onStatus('Hearing you…'); }
           }
-          if (clip.speech && (now - clip.lastVoice >= 2000 || now - clip.started >= 30000)) finish();
-          else if (!clip.speech && now - clip.started >= 10000) finish(true);
+          // No waiting for silence: the turn ends when you press Space. Very long recordings are still sent.
+          if (clip.speech && now - clip.started >= 120000) finish();
+          else if (!clip.speech && now - clip.started >= 60000) finish(true);
         }, 50);
         // Keep the first question even when the model is still warming up.
         const prepared = request('/api/speech/prepare', {method:'POST'});
@@ -144,7 +151,9 @@ const LocalVoiceInput = (() => {
       starting = begin(my).finally(() => { if (my === generation) starting = null; });
       return starting;
     }
-    return {start, stop, unlock, get active(){ return active; }};
+    // Send what you've said so far (the Space key)
+    function endTurn(){ if (endTurnNow) endTurnNow(); else onEmpty(); }
+    return {start, stop, unlock, endTurn, get active(){ return active; }};
   }
   return {create};
 })();
