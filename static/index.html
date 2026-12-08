@@ -86,6 +86,7 @@ body.side-collapsed .edge-tab.right{display:flex}
 .readset .row{display:flex;align-items:center;gap:.4rem;margin-bottom:.9rem}
 .readset .seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:1}
 .readset .seg button,.readset .step{border:0;background:none;padding:.35rem .5rem;flex:1;color:var(--ink)}
+.readset .seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:999px}
 .readset .seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent);font-weight:600}
 .readset .step{flex:0 0 2.2rem;border:1px solid var(--line);border-radius:999px;font-size:1rem}
 .readset .size{flex:1;text-align:center;font-variant-numeric:tabular-nums}
@@ -117,6 +118,11 @@ mark.hl.flash{outline:2px solid var(--accent);outline-offset:1px}
 .doc{display:flex;justify-content:center;gap:2rem;align-items:flex-start}
 .doc .text{flex:0 1 var(--measure,38rem);min-width:0;margin:0}
 #margin{flex:0 0 14rem;position:relative;align-self:stretch}
+/* No notes, or Full width: no empty column on the right, so the text stays centred.
+   In Full width, notes live in the Notes tab and a ✎ marks highlights that have one. */
+.doc.no-margin #margin{display:none}
+.doc.full-width .text{padding:0 1.5rem}
+.doc.full-width mark.hl.noted::after{content:"✎";font-size:.7em;margin-left:.15em;color:var(--accent)}
 .mnote{position:absolute;left:0;right:0;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:.45rem .6rem;font-size:.9rem;line-height:1.4;cursor:pointer;white-space:pre-wrap;transition:top .15s}
 .mnote:hover{border-color:var(--accent);border-left-color:var(--c)}
 .mnote textarea,.note textarea{width:100%;min-height:4.5rem;border:1px solid var(--line);border-radius:8px;padding:.4rem;background:var(--page);font:inherit;resize:vertical}
@@ -251,7 +257,7 @@ aside{width:25rem;border-left:1px solid var(--line);background:var(--panel);disp
     <h3>Text size</h3>
     <div class="row"><button class="step" id="fsDown" type="button" aria-label="Smaller text">A−</button><span class="size" id="fsVal">19</span><button class="step" id="fsUp" type="button" aria-label="Larger text">A+</button></div>
     <h3>Line width</h3>
-    <div class="row"><div class="seg" id="measureSeg"><button type="button" data-v="32rem">Narrow</button><button type="button" data-v="38rem">Medium</button><button type="button" data-v="50rem">Wide</button><button type="button" data-v="100%">Full</button></div></div>
+    <div class="row"><div class="seg" id="measureSeg"><button type="button" data-v="38rem">Medium</button><button type="button" data-v="56rem">Wide</button><button type="button" data-v="100%">Full</button></div></div>
     <h3>Line spacing</h3>
     <div class="row"><div class="seg" id="lhSeg"><button type="button" data-v="1.5">Tight</button><button type="button" data-v="1.8">Normal</button><button type="button" data-v="2.1">Loose</button></div></div>
     <p class="hint" style="margin:-.4rem 0 0">These apply to Text view.</p>
@@ -1128,7 +1134,15 @@ function noteBody(h, box){
     const b = document.createElement('div'); b.textContent = h.note; box.appendChild(b);
   }
 }
+function updateMarginMode(){
+  const full = readSettings.measure === '100%' && S.view !== 'page';
+  const hasNotes = S.hls.some(h => h.note) || editingId != null;
+  const doc = $('#text').closest('.doc');
+  doc.classList.toggle('full-width', full);
+  doc.classList.toggle('no-margin', !hasNotes || full);
+}
 function layoutNotes(){
+  updateMarginMode();
   const M = $('#margin'); M.innerHTML = '';
   if (!S.sents.length || !marginShown()) return;
   const base = M.getBoundingClientRect().top;
@@ -1273,7 +1287,9 @@ function setTransLang(v){
 $('#transLang').innerHTML = langOptions();
 setTransLang(LANGS.some(([c]) => c === pref.get('translang', '')) ? pref.get('translang', '') : '');
 $('#transLang').onchange = () => { setTransLang($('#transLang').value); $('#transLang').blur(); };
+const MEASURES = ['38rem', '56rem', '100%'];
 const readSettings = {fs: +pref.get('fs', '19'), measure: pref.get('measure', '38rem'), lh: pref.get('lh', '1.8')};
+if (!MEASURES.includes(readSettings.measure)) readSettings.measure = readSettings.measure === '50rem' ? '56rem' : '38rem';  // older choices
 function applyReadSettings(){
   const t = $('#text');
   t.style.setProperty('--fs', readSettings.fs + 'px');
@@ -1293,8 +1309,8 @@ function changeReadSettings(k, v){
 }
 $('#fsDown').onclick = () => changeReadSettings('fs', Math.max(14, readSettings.fs - 1));
 $('#fsUp').onclick = () => changeReadSettings('fs', Math.min(32, readSettings.fs + 1));
-$('#measureSeg').onclick = e => { const b = e.target.closest('button'); if (b) changeReadSettings('measure', b.dataset.v); };
-$('#lhSeg').onclick = e => { const b = e.target.closest('button'); if (b) changeReadSettings('lh', b.dataset.v); };
+$('#measureSeg').onclick = e => { const b = e.target.closest('button'); if (b){ b.blur(); changeReadSettings('measure', b.dataset.v); } };
+$('#lhSeg').onclick = e => { const b = e.target.closest('button'); if (b){ b.blur(); changeReadSettings('lh', b.dataset.v); } };
 function closeReadSet(){ $('#readSet').classList.add('hidden'); $('#readBtn').setAttribute('aria-expanded', 'false'); }
 $('#readBtn').onclick = e => {
   e.stopPropagation();
